@@ -52,6 +52,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/weather", shared_prefix);
     transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/lights/#", shared_prefix);
+    transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
 
@@ -116,22 +118,28 @@ static void handle_shared(const char *suffix, const char *payload, size_t len)
         }
         return;
     }
-    /* media/library, or media/<player key>/state */
-    if (strncmp(suffix, "media/", 6) != 0) {
+    /* media/library, media/<player key>/state or lights/<room key>/state */
+    bool media = strncmp(suffix, "media/", 6) == 0;
+    bool lights = strncmp(suffix, "lights/", 7) == 0;
+    if (!media && !lights) {
         return;
     }
-    const char *rest = suffix + 6;
+    const char *rest = suffix + (media ? 6 : 7);
     cJSON *model = cJSON_ParseWithLength(payload, len);
     if (model == NULL) {
         return;
     }
     const char *slash = strchr(rest, '/');
-    if (strcmp(rest, "library") == 0) {
+    if (media && strcmp(rest, "library") == 0) {
         page_music_set_library(model);
     } else if (slash != NULL && strcmp(slash, "/state") == 0 && slash - rest < 12) {
         char key[12];
         snprintf(key, sizeof(key), "%.*s", (int)(slash - rest), rest);
-        page_music_set_player(key, model);
+        if (media) {
+            page_music_set_player(key, model);
+        } else {
+            page_lights_set_room(key, model);
+        }
     }
     cJSON_Delete(model);
 }
@@ -163,6 +171,12 @@ void panel_on_message(const char *name, const char *payload, size_t len)
             climate_cache[len] = '\0';
         }
         apply_climate(payload, len);
+    } else if (strcmp(suffix, "state/lights") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            page_lights_set_rooms(model);
+            cJSON_Delete(model);
+        }
     } else if (strcmp(suffix, "state/music") == 0) {
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {

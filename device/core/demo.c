@@ -50,6 +50,42 @@ void panel_demo_load(const char *language)
              "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false}",
              (long)time(NULL));
     panel_inject_shared("media/p1/state", player);
+    char lights[256];
+    snprintf(lights, sizeof(lights),
+             "{\"rooms\":[{\"key\":\"r1\",\"name\":\"%s\",\"kind\":\"room\"},"
+             "{\"key\":\"r0\",\"name\":\"\",\"kind\":\"favourites\"},"
+             "{\"key\":\"r2\",\"name\":\"%s\",\"kind\":\"room\"},"
+             "{\"key\":\"r3\",\"name\":\"%s\",\"kind\":\"room\"}]}",
+             dutch ? "Woonkamer" : "Living room", dutch ? "Keuken" : "Kitchen",
+             dutch ? "Slaapkamer" : "Bedroom");
+    panel_inject("state/lights", lights);
+    panel_inject_shared(
+        "lights/r1/state",
+        "{\"lights\":["
+        "{\"key\":\"l1\",\"name\":\"Ceiling\",\"available\":true,\"on\":true,\"brightness\":80,"
+        "\"supports\":[\"brightness\",\"color_temp\"],\"color_temp\":2700,\"min_temp\":2200,\"max_temp\":6500},"
+        "{\"key\":\"l2\",\"name\":\"Floor lamp\",\"available\":true,\"on\":true,\"brightness\":45,"
+        "\"supports\":[\"brightness\",\"color_temp\",\"color\"],\"min_temp\":2000,\"max_temp\":6500,\"hs\":[285,70]},"
+        "{\"key\":\"l3\",\"name\":\"Reading light\",\"available\":true,\"on\":false,\"supports\":[\"brightness\"]},"
+        "{\"key\":\"l4\",\"name\":\"TV backlight\",\"available\":true,\"on\":true,\"brightness\":60,"
+        "\"supports\":[\"brightness\",\"color\"],\"hs\":[200,90]},"
+        "{\"key\":\"l5\",\"name\":\"Cabinet\",\"available\":true,\"on\":false,\"supports\":[]},"
+        "{\"key\":\"l6\",\"name\":\"Window sill\",\"available\":false}],"
+        "\"scenes\":[{\"key\":\"s1\",\"name\":\"Movie\"},{\"key\":\"s2\",\"name\":\"Bright\"}]}");
+    panel_inject_shared(
+        "lights/r0/state",
+        "{\"lights\":[{\"key\":\"l1\",\"name\":\"Ceiling\",\"available\":true,\"on\":true,\"brightness\":80,"
+        "\"supports\":[\"brightness\"]},{\"key\":\"l7\",\"name\":\"Hall\",\"available\":true,\"on\":false,"
+        "\"supports\":[]}],\"scenes\":[]}");
+    panel_inject_shared(
+        "lights/r2/state",
+        "{\"lights\":[{\"key\":\"l8\",\"name\":\"Worktop\",\"available\":true,\"on\":false,"
+        "\"supports\":[\"brightness\"]}],\"scenes\":[]}");
+    panel_inject_shared(
+        "lights/r3/state",
+        "{\"lights\":[{\"key\":\"l9\",\"name\":\"Bedside\",\"available\":true,\"on\":true,"
+        "\"brightness\":20,\"supports\":[\"brightness\"]}],\"scenes\":[]}");
+
     long hour = (long)time(NULL) / 3600 * 3600;
     char weather[640];
     snprintf(weather, sizeof(weather),

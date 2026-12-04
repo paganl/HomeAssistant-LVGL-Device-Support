@@ -16,6 +16,7 @@ static lv_obj_t *message_label;
 static int page_count;
 static bool has_climate;
 static bool has_music;
+static bool has_lights;
 static int ui_width;
 static int ui_height;
 
@@ -158,6 +159,10 @@ void ui_set_pages(const cJSON *pages)
         page_music_destroy();
         has_music = false;
     }
+    if (has_lights) {
+        page_lights_destroy();
+        has_lights = false;
+    }
     if (tileview != NULL) {
         lv_obj_delete(tileview);
         lv_obj_delete(dots);
@@ -195,6 +200,9 @@ void ui_set_pages(const cJSON *pages)
         } else if (strcmp(page->valuestring, "music") == 0 && !has_music) {
             page_music_create(tile);
             has_music = true;
+        } else if (strcmp(page->valuestring, "lights") == 0 && !has_lights) {
+            page_lights_create(tile);
+            has_lights = true;
         } else {
             placeholder_create(tile, page_title(page->valuestring));
         }

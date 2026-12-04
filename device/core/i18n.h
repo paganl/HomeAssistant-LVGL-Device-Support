@@ -30,6 +30,15 @@ typedef enum {
     STR_NOTHING_HERE,
     STR_CHOOSE_PLAYER,
     STR_RAIN_NEXT_HOURS,
+    STR_ALL_OFF,
+    STR_CHOOSE_ROOM,
+    STR_NO_LIGHTS,
+    STR_BRIGHTNESS,
+    STR_WARMTH,
+    STR_COLOUR,
+    STR_SATURATION,
+    STR_ON,
+    STR_OFF,
     STR_COUNT
 } str_id_t;
 

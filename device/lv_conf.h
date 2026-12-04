@@ -10,6 +10,7 @@
 
 #define LV_DEF_REFR_PERIOD 16
 #define LV_DPI_DEF 130
+#define LV_GRADIENT_MAX_STOPS 8
 
 #define LV_USE_LOG 1
 #define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
