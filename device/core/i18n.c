@@ -25,6 +25,14 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_HUMIDITY] = "Humidity",
             [STR_NO_ZONES] = "No thermostats for this panel",
             [STR_UNAVAILABLE] = "Unavailable",
+            [STR_BROWSE] = "Browse",
+            [STR_FAVOURITES] = "Favourites",
+            [STR_PLAYLISTS] = "Playlists",
+            [STR_RADIO] = "Radio",
+            [STR_NOTHING_PLAYING] = "Nothing playing",
+            [STR_NO_PLAYERS] = "No music players found",
+            [STR_NOTHING_HERE] = "Nothing here yet",
+            [STR_CHOOSE_PLAYER] = "Choose a player",
         },
     [LANG_NL] =
         {
@@ -43,6 +51,14 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_HUMIDITY] = "Luchtvochtigheid",
             [STR_NO_ZONES] = "Geen thermostaten voor dit paneel",
             [STR_UNAVAILABLE] = "Niet beschikbaar",
+            [STR_BROWSE] = "Bladeren",
+            [STR_FAVOURITES] = "Favorieten",
+            [STR_PLAYLISTS] = "Afspeellijsten",
+            [STR_RADIO] = "Radio",
+            [STR_NOTHING_PLAYING] = "Er speelt niets",
+            [STR_NO_PLAYERS] = "Geen muziekspelers gevonden",
+            [STR_NOTHING_HERE] = "Hier staat nog niets",
+            [STR_CHOOSE_PLAYER] = "Kies een speler",
         },
 };
 

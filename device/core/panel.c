@@ -11,6 +11,7 @@
 static const panel_info_t *info;
 static const panel_transport_t *transport;
 static char prefix[128];
+static char shared_prefix[128];
 static char status_topic[160];
 static char config_rev[16];
 static char *climate_cache;
@@ -26,6 +27,7 @@ void panel_init(const panel_info_t *panel_info, const panel_transport_t *panel_t
     info = panel_info;
     transport = panel_transport;
     snprintf(prefix, sizeof(prefix), "%s/panel/%s", info->base_topic, info->panel_id);
+    snprintf(shared_prefix, sizeof(shared_prefix), "%s/shared", info->base_topic);
     topic(status_topic, sizeof(status_topic), "status");
     ui_init(info->width, info->height);
 }
@@ -45,6 +47,8 @@ void panel_on_connected(void)
     topic(name, sizeof(name), "state/#");
     transport->subscribe(name, 1);
     topic(name, sizeof(name), "ack");
+    transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/media/#", shared_prefix);
     transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
@@ -99,8 +103,35 @@ static void handle_config(const cJSON *config)
     }
 }
 
+static void handle_shared(const char *suffix, const char *payload, size_t len)
+{
+    /* media/library, or media/<player key>/state */
+    if (strncmp(suffix, "media/", 6) != 0) {
+        return;
+    }
+    const char *rest = suffix + 6;
+    cJSON *model = cJSON_ParseWithLength(payload, len);
+    if (model == NULL) {
+        return;
+    }
+    const char *slash = strchr(rest, '/');
+    if (strcmp(rest, "library") == 0) {
+        page_music_set_library(model);
+    } else if (slash != NULL && strcmp(slash, "/state") == 0 && slash - rest < 12) {
+        char key[12];
+        snprintf(key, sizeof(key), "%.*s", (int)(slash - rest), rest);
+        page_music_set_player(key, model);
+    }
+    cJSON_Delete(model);
+}
+
 void panel_on_message(const char *name, const char *payload, size_t len)
 {
+    size_t shared_len = strlen(shared_prefix);
+    if (len > 0 && strncmp(name, shared_prefix, shared_len) == 0 && name[shared_len] == '/') {
+        handle_shared(name + shared_len + 1, payload, len);
+        return;
+    }
     size_t prefix_len = strlen(prefix);
     if (strncmp(name, prefix, prefix_len) != 0 || name[prefix_len] != '/' || len == 0) {
         return;
@@ -121,6 +152,12 @@ void panel_on_message(const char *name, const char *payload, size_t len)
             climate_cache[len] = '\0';
         }
         apply_climate(payload, len);
+    } else if (strcmp(suffix, "state/music") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            page_music_set_players(model);
+            cJSON_Delete(model);
+        }
     } else if (strcmp(suffix, "ack") == 0) {
         cJSON *ack = cJSON_ParseWithLength(payload, len);
         if (ack != NULL && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(ack, "ok")) &&
@@ -149,5 +186,12 @@ void panel_inject(const char *suffix, const char *payload)
 {
     char name[192];
     topic(name, sizeof(name), suffix);
+    panel_on_message(name, payload, strlen(payload));
+}
+
+void panel_inject_shared(const char *suffix, const char *payload)
+{
+    char name[192];
+    snprintf(name, sizeof(name), "%s/%s", shared_prefix, suffix);
     panel_on_message(name, payload, strlen(payload));
 }

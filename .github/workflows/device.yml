@@ -19,6 +19,9 @@ jobs:
       - run: |
           ./build/panel_headless --lang en --out climate-en.bmp
           ./build/panel_headless --lang nl --out climate-nl.bmp
+          ./build/panel_headless --page 1 --out music-en.bmp
+          ./build/panel_headless --page 1 --music-view 1 --out music-browse-en.bmp
+          ./build/panel_headless --page 1 --music-view 2 --out music-players-en.bmp
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots

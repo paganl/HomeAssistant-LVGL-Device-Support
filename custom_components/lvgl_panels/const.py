@@ -35,3 +35,9 @@ COALESCE_SECONDS: Final = 0.2
 
 PAGE_CLIMATE: Final = "climate"
 MAX_CLIMATE_ZONES: Final = 4
+
+PAGE_MUSIC: Final = "music"
+MAX_MUSIC_PLAYERS: Final = 8
+MUSIC_LIBRARY_LIMIT: Final = 50
+MUSIC_LIBRARY_REFRESH_MINUTES: Final = 30
+MUSIC_ASSISTANT_DOMAIN: Final = "music_assistant"

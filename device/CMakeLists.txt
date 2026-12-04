@@ -41,6 +41,7 @@ add_library(panel_core STATIC
   core/panel.c
   core/ui.c
   core/page_climate.c
+  core/page_music.c
   core/i18n.c
   core/demo.c)
 target_include_directories(panel_core PUBLIC core ${cjson_SOURCE_DIR})
