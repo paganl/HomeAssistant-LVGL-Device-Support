@@ -1,0 +1,25 @@
+name: Device
+
+on:
+  push:
+    branches: [main]
+    paths: ["device/**", ".github/workflows/device.yml"]
+  pull_request:
+    paths: ["device/**", ".github/workflows/device.yml"]
+
+jobs:
+  build:
+    name: Build and render
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl2-dev libmosquitto-dev
+      - run: cmake -S device -B build -G Ninja
+      - run: cmake --build build
+      - run: |
+          ./build/panel_headless --lang en --out climate-en.bmp
+          ./build/panel_headless --lang nl --out climate-nl.bmp
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: "*.bmp"

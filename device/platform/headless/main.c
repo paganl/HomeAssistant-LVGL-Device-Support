@@ -1,0 +1,117 @@
+/* Headless renderer: draws the panel into memory with sample data and writes
+ * a BMP. Needs no display, SDL or broker, so it runs in CI.
+ *
+ *   panel_headless --lang nl --page 0 --out climate.bmp
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "lvgl.h"
+#include "panel.h"
+#include "ui.h"
+
+static uint32_t now_ms;
+
+static uint32_t tick(void)
+{
+    return now_ms;
+}
+
+static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
+{
+    LV_UNUSED(area);
+    LV_UNUSED(pixels);
+    lv_display_flush_ready(display);
+}
+
+static void publish(const char *topic, const char *payload, int qos, bool retain)
+{
+    LV_UNUSED(qos);
+    LV_UNUSED(retain);
+    printf("publish %s %s\n", topic, payload);
+}
+
+static void subscribe(const char *filter, int qos)
+{
+    LV_UNUSED(qos);
+    printf("subscribe %s\n", filter);
+}
+
+static int write_bmp(const char *path, const uint8_t *pixels, int width, int height)
+{
+    int row = (width * 3 + 3) & ~3;
+    uint32_t size = 54 + (uint32_t)row * height;
+    uint8_t header[54] = {'B', 'M'};
+    memcpy(header + 2, &size, 4);
+    header[10] = 54;
+    header[14] = 40;
+    memcpy(header + 18, &width, 4);
+    int32_t top_down = -height;
+    memcpy(header + 22, &top_down, 4);
+    header[26] = 1;
+    header[28] = 24;
+    FILE *file = fopen(path, "wb");
+    if (file == NULL) {
+        return -1;
+    }
+    fwrite(header, 1, sizeof(header), file);
+    uint8_t *line = calloc(1, row);
+    for (int y = 0; y < height; y++) {
+        const uint8_t *src = pixels + (size_t)y * width * 4;
+        for (int x = 0; x < width; x++) {
+            memcpy(line + x * 3, src + x * 4, 3);
+        }
+        fwrite(line, 1, row, file);
+    }
+    free(line);
+    return fclose(file);
+}
+
+int main(int argc, char **argv)
+{
+    const char *language = "en", *out = "panel.bmp";
+    int width = 800, height = 480, page = 0;
+    for (int i = 1; i + 1 < argc; i += 2) {
+        if (strcmp(argv[i], "--lang") == 0) {
+            language = argv[i + 1];
+        } else if (strcmp(argv[i], "--out") == 0) {
+            out = argv[i + 1];
+        } else if (strcmp(argv[i], "--page") == 0) {
+            page = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--width") == 0) {
+            width = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--height") == 0) {
+            height = atoi(argv[i + 1]);
+        }
+    }
+
+    lv_init();
+    lv_tick_set_cb(tick);
+    size_t bytes = (size_t)width * height * 4;
+    uint8_t *framebuffer = calloc(1, bytes);
+    lv_display_t *display = lv_display_create(width, height);
+    lv_display_set_buffers(display, framebuffer, NULL, bytes, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(display, flush);
+
+    static panel_info_t info = {"headless", "lvgl", "headless", "0.1.0", 0, 0};
+    static const panel_transport_t transport = {publish, subscribe};
+    info.width = width;
+    info.height = height;
+    panel_init(&info, &transport);
+    panel_on_connected();
+    panel_demo_load(language);
+    ui_show_page(page);
+
+    for (int i = 0; i < 60; i++) {
+        now_ms += 16;
+        lv_timer_handler();
+    }
+    if (write_bmp(out, framebuffer, width, height) != 0) {
+        fprintf(stderr, "cannot write %s\n", out);
+        return 1;
+    }
+    printf("wrote %s (%dx%d)\n", out, width, height);
+    return 0;
+}
