@@ -58,6 +58,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/winder/state", shared_prefix);
     transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/ev/state", shared_prefix);
+    transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
 
@@ -122,10 +124,14 @@ static void handle_shared(const char *suffix, const char *payload, size_t len)
         }
         return;
     }
-    if (strcmp(suffix, "winder/state") == 0) {
+    if (strcmp(suffix, "winder/state") == 0 || strcmp(suffix, "ev/state") == 0) {
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {
-            page_winder_set(model);
+            if (suffix[0] == 'e') {
+                page_car_set(model);
+            } else {
+                page_winder_set(model);
+            }
             cJSON_Delete(model);
         }
         return;
@@ -195,6 +201,23 @@ void panel_on_message(const char *name, const char *payload, size_t len)
             climate_cache[len] = '\0';
         }
         apply_climate(payload, len);
+    } else if (strcmp(suffix, "state/display") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            const cJSON *idle = cJSON_GetObjectItemCaseSensitive(model, "idle_after_s");
+            const cJSON *sleep = cJSON_GetObjectItemCaseSensitive(model, "sleep_after_s");
+            const cJSON *level = cJSON_GetObjectItemCaseSensitive(model, "brightness");
+            if (cJSON_IsNumber(idle)) {
+                ui_set_idle_timeout(idle->valueint);
+            }
+            if (cJSON_IsNumber(sleep)) {
+                ui_set_sleep_timeout(sleep->valueint);
+            }
+            if (cJSON_IsNumber(level)) {
+                ui_set_brightness(level->valueint);
+            }
+            cJSON_Delete(model);
+        }
     } else if (strcmp(suffix, "state/lights") == 0) {
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {

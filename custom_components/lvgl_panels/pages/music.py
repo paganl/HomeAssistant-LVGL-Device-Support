@@ -167,17 +167,20 @@ class MusicLibrary:
         self, entry_id: str, media_type: str, favourite: bool
     ) -> list[dict[str, str]]:
         """Run one library query and return its usable items."""
+        # Only the documented, required options are sent: an option one media
+        # type rejects would otherwise empty that tab. Sorting happens here.
+        data: dict[str, Any] = {
+            "config_entry_id": entry_id,
+            "media_type": media_type,
+            "limit": MUSIC_LIBRARY_LIMIT,
+        }
+        if favourite:
+            data["favorite"] = True
         try:
             response = await self.hass.services.async_call(
                 MUSIC_ASSISTANT_DOMAIN,
                 SERVICE_GET_LIBRARY,
-                {
-                    "config_entry_id": entry_id,
-                    "media_type": media_type,
-                    "favorite": favourite,
-                    "limit": MUSIC_LIBRARY_LIMIT,
-                    "order_by": "name",
-                },
+                data,
                 blocking=True,
                 return_response=True,
             )
@@ -185,13 +188,21 @@ class MusicLibrary:
             _LOGGER.warning("Could not read the %s library: %s", media_type, err)
             return []
         items = (response or {}).get("items")
-        return [
+        usable = [
             {"uri": item["uri"], "name": item["name"]}
             for item in (items if isinstance(items, list) else [])
             if isinstance(item, dict)
             and isinstance(item.get("uri"), str)
             and isinstance(item.get("name"), str)
         ]
+        _LOGGER.debug(
+            "Music Assistant returned %s %s item(s)%s, %s usable",
+            len(items) if isinstance(items, list) else 0,
+            media_type,
+            " (favourites)" if favourite else "",
+            len(usable),
+        )
+        return sorted(usable, key=lambda item: item["name"].casefold())
 
 
 async def async_handle_command(

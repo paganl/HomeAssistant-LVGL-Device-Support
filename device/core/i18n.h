@@ -60,6 +60,15 @@ typedef enum {
     STR_START,
     STR_STOP,
     STR_NO_WINDER,
+    STR_RANGE,
+    STR_CHARGING,
+    STR_PLUGGED_IN,
+    STR_UNPLUGGED,
+    STR_POWER,
+    STR_LIMIT,
+    STR_READY_AT,
+    STR_TIME_LEFT,
+    STR_NO_CAR,
     STR_COUNT
 } str_id_t;
 

@@ -388,7 +388,7 @@ Rejected outright: devices using the Home Assistant WebSocket API directly (need
 
 ### Entity settings
 
-Entities can be chosen in the integration's settings instead of being discovered. Global entries (weather, watch winder) are set once for every panel; panel entries (thermostats, music players, light rooms, favourite lights) are set per panel. Empty fields fall back to discovery from the panel's area and the `lvgl_panel` label. Devices still never see an entity ID.
+Entities can be chosen in Home Assistant instead of being discovered, at two levels. Global entries (weather, energy, car, watch winder) are set once on the integration. Panel entries (thermostats, music players, light rooms, favourite lights) and display behaviour (screen timeout, sleep timer, day and night brightness) are set on each panel, which is a sub-entry of the hub with its own Configure button. Empty fields fall back to discovery from the panel's area and the `lvgl_panel` label. Devices still never see an entity ID.
 
 ### Open questions
 

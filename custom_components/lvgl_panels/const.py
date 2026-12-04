@@ -82,3 +82,41 @@ WINDER_SENSOR_ROLES: Final = (
     "schedule_end",
 )
 WINDER_ACTION_ROLES: Final = ("start", "stop")
+
+# Sub-entries: each panel is a sub-entry of the hub, so it has its own
+# settings and its own Configure button.
+SUBENTRY_PANEL: Final = "panel"
+
+CONF_ENERGY: Final = "energy"
+CONF_CAR: Final = "car"
+CONF_IDLE_SECONDS: Final = "idle_seconds"
+CONF_SLEEP_SECONDS: Final = "sleep_seconds"
+CONF_BRIGHTNESS_DAY: Final = "brightness_day"
+CONF_BRIGHTNESS_NIGHT: Final = "brightness_night"
+DEFAULT_IDLE_SECONDS: Final = 120
+DEFAULT_SLEEP_SECONDS: Final = 0
+DEFAULT_BRIGHTNESS_DAY: Final = 80
+DEFAULT_BRIGHTNESS_NIGHT: Final = 20
+
+PAGE_DISPLAY: Final = "display"
+PAGE_CAR: Final = "ev"
+
+ENERGY_ROLES: Final = (
+    "grid_import",
+    "grid_export",
+    "solar",
+    "battery_in",
+    "battery_out",
+)
+ENERGY_POWER_ROLES: Final = ("grid_power", "solar_power", "battery_power")
+CAR_SENSOR_ROLES: Final = (
+    "soc",
+    "range",
+    "status",
+    "plugged",
+    "charging",
+    "power",
+    "limit",
+    "finish",
+)
+CAR_ACTION_ROLES: Final = ("start", "stop")
