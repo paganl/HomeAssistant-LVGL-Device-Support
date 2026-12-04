@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up the panel hub",
+        "description": "The hub talks to LVGL panels through Home Assistant's MQTT integration. All panel topics live under the base topic.",
+        "data": {
+          "base_topic": "Base topic"
+        },
+        "data_description": {
+          "base_topic": "MQTT topic prefix shared by the hub and all panels, for example lvgl."
+        }
+      }
+    },
+    "error": {
+      "invalid_topic": "This is not a valid MQTT topic. Do not use wildcards (+ or #).",
+      "mqtt_unavailable": "The MQTT integration is not set up or not connected. Set up MQTT first, then try again."
+    },
+    "abort": {
+      "single_instance_allowed": "The panel hub is already set up."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "exceptions": {
+    "mqtt_unavailable": {
+      "message": "The MQTT integration is not available."
+    }
+  }
+}

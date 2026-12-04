@@ -1,0 +1,40 @@
+"""Data models for the LVGL Panels integration."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+
+@dataclass(slots=True)
+class Panel:
+    """A panel known to the hub, as described by its hello message."""
+
+    panel_id: str
+    contract: int
+    hardware: str
+    firmware: str
+    screen: tuple[int, int]
+    pages: list[str] = field(default_factory=list)
+    languages: list[str] = field(default_factory=list)
+    online: bool = False
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-serialisable dict for storage."""
+        data = asdict(self)
+        data["screen"] = list(self.screen)
+        data.pop("online")
+        return data
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Panel:
+        """Restore a panel from storage."""
+        return cls(
+            panel_id=data["panel_id"],
+            contract=data["contract"],
+            hardware=data["hardware"],
+            firmware=data["firmware"],
+            screen=(data["screen"][0], data["screen"][1]),
+            pages=list(data.get("pages", [])),
+            languages=list(data.get("languages", [])),
+        )

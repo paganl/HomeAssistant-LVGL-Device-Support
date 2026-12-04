@@ -1,0 +1,35 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Paneelhub instellen",
+        "description": "De hub communiceert met LVGL-panelen via de MQTT-integratie van Home Assistant. Alle paneeltopics vallen onder het basistopic.",
+        "data": {
+          "base_topic": "Basistopic"
+        },
+        "data_description": {
+          "base_topic": "MQTT-topicprefix die de hub en alle panelen delen, bijvoorbeeld lvgl."
+        }
+      }
+    },
+    "error": {
+      "invalid_topic": "Dit is geen geldig MQTT-topic. Gebruik geen wildcards (+ of #).",
+      "mqtt_unavailable": "De MQTT-integratie is niet ingesteld of niet verbonden. Stel eerst MQTT in en probeer het opnieuw."
+    },
+    "abort": {
+      "single_instance_allowed": "De paneelhub is al ingesteld."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "firmware": {
+        "name": "Firmware"
+      }
+    }
+  },
+  "exceptions": {
+    "mqtt_unavailable": {
+      "message": "De MQTT-integratie is niet beschikbaar."
+    }
+  }
+}
