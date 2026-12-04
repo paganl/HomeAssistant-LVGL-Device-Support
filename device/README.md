@@ -15,10 +15,11 @@ Raspberry Pi and ESP32 platform layers are not written yet.
 
 - The common frame: clock, connection state, swipeable pages with page dots.
 - The climate page: the panel's own room with target controls, plus up to three other zones.
+- The music page: choose a player, browse favourites, playlists and radio, and control what is playing. The equaliser is decoration and moves only while music plays.
 - English and Dutch, chosen by the hub.
 - Registration: last-will status, hello, retained config, and intents with optimistic updates.
 
-Music, lights, energy, car and watch winder show a placeholder.
+Lights, energy, car and watch winder show a placeholder. The music page has no album art yet.
 
 ## Simulator on macOS
 
@@ -72,7 +73,10 @@ Draws a page to a BMP file with sample data. It has no dependencies beyond a C c
 cmake -S . -B build -G Ninja -DPANEL_BUILD_SIM=OFF
 cmake --build build
 ./build/panel_headless --lang nl --page 0 --out climate.bmp
+./build/panel_headless --page 1 --music-view 1 --out browse.bmp
 ```
+
+`--page` is the page's position (0 climate, 1 music). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players.
 
 ## Known limits
 

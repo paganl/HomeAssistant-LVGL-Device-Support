@@ -36,4 +36,13 @@ void page_climate_create(lv_obj_t *tile);
 void page_climate_update(const cJSON *model);
 void page_climate_destroy(void);
 
+void page_music_create(lv_obj_t *tile);
+void page_music_destroy(void);
+void page_music_set_players(const cJSON *model);
+void page_music_set_player(const char *key, const cJSON *model);
+void page_music_set_library(const cJSON *model);
+void page_music_refresh(void);
+/* Open a view of the music page: 0 now playing, 1 browse, 2 players. */
+void page_music_show_view(int view);
+
 #endif /* PANEL_UI_H */

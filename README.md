@@ -14,9 +14,10 @@ Early development. This release contains the foundation of the hub:
 | --- | --- |
 | Hub: config flow, panel registration, availability, retained config | Working, tested |
 | Hub: climate page (view model and commands) | Working, tested |
-| Hub: music, lights, energy, EV and watch winder pages | Not started |
+| Hub: music page (Music Assistant players, library, commands) | Working, tested against a stand-in for Music Assistant |
+| Hub: lights, energy, EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate page, English and Dutch | Working in the simulator |
+| Device app: shared core, climate and music pages, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -83,11 +84,37 @@ A panel changes things by publishing an intent on `<base>/panel/<id>/cmd`:
 
 Actions are `set_target`, `set_mode` and `set_preset`. The hub checks that the key belongs to one of that panel's zones and that the value is allowed, makes the service call, and replies on `<base>/panel/<id>/ack` with `{"id":"c1","ok":true}` or `{"id":"c1","ok":false,"error":"out_of_range"}`.
 
+## Music page
+
+The music page works through Home Assistant's [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant), which must be set up. A panel that lists the `music` page is offered every Music Assistant player (up to eight), with players in the panel's own area first.
+
+| Topic | Carries |
+| --- | --- |
+| `<base>/panel/<id>/state/music` | The players this panel offers, in order: `{"players":[{"key","name"}]}` |
+| `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available` |
+| `<base>/shared/media/library` | `favourites`, `playlists` and `radio`, each a list of `{"key","name","kind"}` (up to 50) |
+
+The library is read with Music Assistant's `get_library` action when the hub starts, every 30 minutes, and when a panel asks. Favourites are the favourite playlists, radio stations and albums.
+
+Intents use `"page":"music"` and the player's key:
+
+| Action | Value |
+| --- | --- |
+| `play`, `pause`, `next`, `previous` | none |
+| `set_volume` | 0 to 100 |
+| `mute` | `true` or `false` |
+| `play_item` | an item key from the library |
+| `refresh_library` | none |
+
+Not built yet: album art, filtering playlists by provider, and search.
+
 ## Device app and simulator
 
 The panel app lives in [`device/`](device/README.md). Its simulator opens the panel in an 800 x 480 window on your computer and talks to your broker like real hardware.
 
 ![Climate page](docs/images/climate-en.png)
+
+![Music page](docs/images/music-en.png)
 
 ## Try it without hardware
 

@@ -288,6 +288,7 @@ The music page works through Home Assistant's [Music Assistant integration](http
 - **Playing an item:** the panel sends the item's key and the player's key; the hub calls [`music_assistant.play_media`](https://www.home-assistant.io/actions/music_assistant.play_media/) with the item's Music Assistant URI.
 - **List size:** each list is capped (for example 50 items) so the payload stays small enough for an ESP32. Search is out of scope for the first version.
 - **Equaliser:** purely decorative. The device animates the bars itself while `state` is `playing` and freezes them when paused; no audio data is sent.
+- **Not built yet:** album and station art, filtering playlists by provider, and the separate sources topic. The current build offers every Music Assistant player to every panel, own room first.
 - **Album and station art:** the hub serves a resized image over HTTP, as for now-playing art.
 
 ### Weather panel and idle screen

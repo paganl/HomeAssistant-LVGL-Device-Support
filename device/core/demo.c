@@ -2,9 +2,12 @@
 #include <stdio.h>
 #include <string.h>
 
+#include <time.h>
+
 #include "panel.h"
 
 void panel_inject(const char *suffix, const char *payload);
+void panel_inject_shared(const char *suffix, const char *payload);
 
 void panel_demo_load(const char *language)
 {
@@ -31,4 +34,34 @@ void panel_demo_load(const char *language)
              dutch ? "Keuken" : "Kitchen", dutch ? "Kantoor" : "Office");
     panel_inject("config", config);
     panel_inject("state/climate", climate);
+
+    char music[256];
+    snprintf(music, sizeof(music),
+             "{\"players\":[{\"key\":\"p1\",\"name\":\"%s\"},"
+             "{\"key\":\"p2\",\"name\":\"%s\"},{\"key\":\"p3\",\"name\":\"%s\"}]}",
+             dutch ? "Woonkamer" : "Living room", dutch ? "Keuken" : "Kitchen",
+             dutch ? "Slaapkamer" : "Bedroom");
+    panel_inject("state/music", music);
+
+    char player[384];
+    snprintf(player, sizeof(player),
+             "{\"available\":true,\"state\":\"playing\",\"title\":\"Blue in Green\","
+             "\"artist\":\"Miles Davis\",\"album\":\"Kind of Blue\",\"duration\":337,"
+             "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false}",
+             (long)time(NULL));
+    panel_inject_shared("media/p1/state", player);
+    panel_inject_shared("media/p2/state", "{\"available\":true,\"state\":\"idle\",\"volume\":25}");
+    panel_inject_shared("media/p3/state", "{\"available\":false}");
+    panel_inject_shared(
+        "media/library",
+        "{\"favourites\":[{\"key\":\"i1\",\"name\":\"Dinner jazz\",\"kind\":\"playlist\"},"
+        "{\"key\":\"i2\",\"name\":\"NPO Radio 2\",\"kind\":\"radio\"},"
+        "{\"key\":\"i3\",\"name\":\"Kind of Blue\",\"kind\":\"album\"}],"
+        "\"playlists\":[{\"key\":\"i1\",\"name\":\"Dinner jazz\",\"kind\":\"playlist\"},"
+        "{\"key\":\"i4\",\"name\":\"Focus\",\"kind\":\"playlist\"},"
+        "{\"key\":\"i5\",\"name\":\"Sunday morning\",\"kind\":\"playlist\"},"
+        "{\"key\":\"i6\",\"name\":\"Workout\",\"kind\":\"playlist\"}],"
+        "\"radio\":[{\"key\":\"i2\",\"name\":\"NPO Radio 2\",\"kind\":\"radio\"},"
+        "{\"key\":\"i7\",\"name\":\"BBC Radio 6 Music\",\"kind\":\"radio\"},"
+        "{\"key\":\"i8\",\"name\":\"Sublime\",\"kind\":\"radio\"}]}");
 }

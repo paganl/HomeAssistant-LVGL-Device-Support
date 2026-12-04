@@ -1,0 +1,634 @@
+/* The music page: pick a player, pick something to play, see what is playing. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "i18n.h"
+#include "panel.h"
+#include "ui.h"
+
+#define MAX_PLAYERS 8
+#define MAX_ITEMS 50
+#define EQ_BARS 14
+#define EQ_MAX 190
+#define EQ_REST 10
+
+typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS } view_t;
+typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_COUNT } tab_t;
+typedef enum { PLAY_IDLE, PLAY_PAUSED, PLAY_PLAYING } play_state_t;
+
+typedef struct {
+    char key[12];
+    char name[48];
+    bool available;
+    play_state_t state;
+    char title[96];
+    char artist[64];
+    char album[64];
+    double duration;
+    double position;
+    double position_at;
+    int volume;
+    bool muted;
+} player_t;
+
+typedef struct {
+    char key[12];
+    char name[64];
+    char kind[12];
+} item_t;
+
+static const char *const TAB_NAMES[TAB_COUNT] = {"favourites", "playlists", "radio"};
+static const str_id_t TAB_TITLES[TAB_COUNT] = {STR_FAVOURITES, STR_PLAYLISTS, STR_RADIO};
+
+static player_t players[MAX_PLAYERS];
+static int player_count;
+static int selected;
+static item_t items[TAB_COUNT][MAX_ITEMS];
+static int item_count[TAB_COUNT];
+
+static lv_obj_t *root;
+static view_t view;
+static tab_t tab;
+static bool rebuild_queued;
+static lv_timer_t *eq_timer;
+static lv_timer_t *progress_timer;
+
+/* Widgets of the now-playing view, NULL in the other views. */
+static lv_obj_t *eq_bars[EQ_BARS];
+static lv_obj_t *title_label, *artist_label, *album_label;
+static lv_obj_t *progress_bar, *elapsed_label, *duration_label;
+static lv_obj_t *play_icon, *mute_icon, *volume_slider;
+
+static player_t *current(void)
+{
+    return player_count > 0 ? &players[selected] : NULL;
+}
+
+static void copy_string(char *dest, size_t size, const cJSON *object, const char *name)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    snprintf(dest, size, "%s", cJSON_IsString(item) ? item->valuestring : "");
+}
+
+static double number_or(const cJSON *object, const char *name, double fallback)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    return cJSON_IsNumber(item) ? item->valuedouble : fallback;
+}
+
+static void format_time(char *dest, size_t size, double seconds)
+{
+    int total = seconds > 0 ? (int)seconds : 0;
+    snprintf(dest, size, "%d:%02d", total / 60, total % 60);
+}
+
+static double elapsed_now(const player_t *player)
+{
+    double elapsed = player->position;
+    if (player->state == PLAY_PLAYING && player->position_at > 0) {
+        elapsed += difftime(time(NULL), (time_t)player->position_at);
+    }
+    if (player->duration > 0 && elapsed > player->duration) {
+        elapsed = player->duration;
+    }
+    return elapsed > 0 ? elapsed : 0;
+}
+
+/* ---- Rebuilding -------------------------------------------------------- */
+
+static void rebuild(void);
+
+static void rebuild_async(void *unused)
+{
+    LV_UNUSED(unused);
+    rebuild_queued = false;
+    if (root != NULL) {
+        rebuild();
+    }
+}
+
+/* Views are rebuilt outside the event that asked for it, because rebuilding
+ * deletes the widget that is still handling that event. */
+static void queue_rebuild(void)
+{
+    if (!rebuild_queued) {
+        rebuild_queued = true;
+        lv_async_call(rebuild_async, NULL);
+    }
+}
+
+static void show_view(view_t next)
+{
+    view = next;
+    queue_rebuild();
+}
+
+/* ---- Shared widgets ---------------------------------------------------- */
+
+static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
+                       lv_color_t color)
+{
+    lv_obj_t *obj = lv_label_create(parent);
+    lv_label_set_text(obj, text);
+    lv_obj_set_style_text_font(obj, font, 0);
+    lv_obj_set_style_text_color(obj, color, 0);
+    return obj;
+}
+
+static lv_obj_t *line_label(lv_obj_t *parent, const lv_font_t *font, lv_color_t color, int x,
+                            int y, int width)
+{
+    lv_obj_t *obj = label(parent, "", font, color);
+    lv_obj_set_width(obj, width);
+    lv_label_set_long_mode(obj, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_pos(obj, x, y);
+    return obj;
+}
+
+static lv_obj_t *button(lv_obj_t *parent, const char *text, const lv_font_t *font, int width,
+                        int height, lv_color_t color, lv_event_cb_t handler, intptr_t data)
+{
+    lv_obj_t *obj = lv_button_create(parent);
+    lv_obj_set_size(obj, width, height);
+    lv_obj_set_style_radius(obj, height / 2, 0);
+    lv_obj_set_style_bg_color(obj, color, 0);
+    lv_obj_set_style_shadow_width(obj, 0, 0);
+    lv_obj_add_event_cb(obj, handler, LV_EVENT_CLICKED, (void *)data);
+    lv_obj_t *text_label = label(obj, text, font, UI_COLOR_TEXT);
+    lv_obj_center(text_label);
+    return obj;
+}
+
+static lv_obj_t *box(lv_obj_t *parent, int x, int y, int width, int height)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_scrollable(obj, false);
+    lv_obj_set_pos(obj, x, y);
+    lv_obj_set_size(obj, width, height);
+    return obj;
+}
+
+/* ---- Now playing ------------------------------------------------------- */
+
+static void refresh_now(void)
+{
+    const player_t *player = current();
+    if (view != VIEW_NOW || player == NULL || title_label == NULL) {
+        return;
+    }
+    bool has_track = player->available && player->title[0] != '\0';
+    lv_label_set_text(title_label, has_track ? player->title
+                                             : tr(player->available ? STR_NOTHING_PLAYING
+                                                                    : STR_UNAVAILABLE));
+    lv_label_set_text(artist_label, has_track ? player->artist : "");
+    lv_label_set_text(album_label, has_track ? player->album : "");
+    lv_label_set_text(play_icon, player->state == PLAY_PLAYING ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+    lv_label_set_text(mute_icon, player->muted ? LV_SYMBOL_MUTE : LV_SYMBOL_VOLUME_MAX);
+    if (!lv_obj_has_state(volume_slider, LV_STATE_PRESSED)) {
+        lv_slider_set_value(volume_slider, player->volume, LV_ANIM_OFF);
+    }
+
+    char text[16];
+    double elapsed = elapsed_now(player);
+    lv_bar_set_range(progress_bar, 0, player->duration > 0 ? (int)player->duration : 1);
+    lv_bar_set_value(progress_bar, (int)elapsed, LV_ANIM_OFF);
+    format_time(text, sizeof(text), elapsed);
+    lv_label_set_text(elapsed_label, has_track ? text : "");
+    format_time(text, sizeof(text), player->duration);
+    lv_label_set_text(duration_label, has_track && player->duration > 0 ? text : "");
+}
+
+static void transport_clicked(lv_event_t *event)
+{
+    static const char *const ACTIONS[] = {"previous", "toggle", "next"};
+    player_t *player = current();
+    if (player == NULL || !player->available) {
+        return;
+    }
+    const char *action = ACTIONS[(intptr_t)lv_event_get_user_data(event)];
+    if (strcmp(action, "toggle") == 0) {
+        bool playing = player->state == PLAY_PLAYING;
+        action = playing ? "pause" : "play";
+        /* Show the change at once; the next state message confirms it. */
+        player->position = elapsed_now(player);
+        player->position_at = (double)time(NULL);
+        player->state = playing ? PLAY_PAUSED : PLAY_PLAYING;
+        refresh_now();
+    }
+    panel_send_command("music", action, player->key, "null");
+}
+
+static void mute_clicked(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    player_t *player = current();
+    if (player == NULL || !player->available) {
+        return;
+    }
+    player->muted = !player->muted;
+    refresh_now();
+    panel_send_command("music", "mute", player->key, player->muted ? "true" : "false");
+}
+
+static void volume_released(lv_event_t *event)
+{
+    player_t *player = current();
+    if (player == NULL || !player->available) {
+        return;
+    }
+    player->volume = lv_slider_get_value(lv_event_get_target_obj(event));
+    char value[8];
+    snprintf(value, sizeof(value), "%d", player->volume);
+    panel_send_command("music", "set_volume", player->key, value);
+}
+
+static void open_view(lv_event_t *event)
+{
+    show_view((view_t)(intptr_t)lv_event_get_user_data(event));
+}
+
+static void build_now(int width, int height)
+{
+    const player_t *player = current();
+    if (player == NULL) {
+        lv_obj_center(label(root, tr(STR_NO_PLAYERS), &lv_font_montserrat_20, UI_COLOR_MUTED));
+        return;
+    }
+    const int margin = 16, art = 300;
+
+    lv_obj_t *card = box(root, margin, 8, art, height - 8);
+    lv_obj_set_style_radius(card, 16, 0);
+    lv_obj_set_style_bg_color(card, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    const int bar_width = 12, bar_gap = 7;
+    int bars_width = EQ_BARS * bar_width + (EQ_BARS - 1) * bar_gap;
+    for (int i = 0; i < EQ_BARS; i++) {
+        lv_obj_t *bar = lv_obj_create(card);
+        lv_obj_remove_style_all(bar);
+        lv_obj_set_size(bar, bar_width, EQ_REST);
+        lv_obj_set_style_radius(bar, 4, 0);
+        lv_obj_set_style_bg_color(bar, UI_COLOR_ACCENT, 0);
+        lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
+        lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT,
+                     (art - bars_width) / 2 + i * (bar_width + bar_gap), -((height - 8) - EQ_MAX) / 2);
+        eq_bars[i] = bar;
+    }
+
+    int x = margin + art + 20, w = width - x - margin;
+    lv_obj_t *side = box(root, x, 8, w, height - 8);
+
+    char text[64];
+    snprintf(text, sizeof(text), "%s  " LV_SYMBOL_DOWN, player->name);
+    lv_obj_t *picker = button(side, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44, UI_COLOR_CARD,
+                              open_view, VIEW_PLAYERS);
+    lv_obj_set_style_pad_hor(picker, 18, 0);
+    lv_obj_set_style_max_width(picker, w - 150, 0);
+    lv_obj_align(picker, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    snprintf(text, sizeof(text), LV_SYMBOL_LIST "  %s", tr(STR_BROWSE));
+    lv_obj_t *browse = button(side, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44, UI_COLOR_ACCENT,
+                              open_view, VIEW_BROWSE);
+    lv_obj_set_style_pad_hor(browse, 18, 0);
+    lv_obj_align(browse, LV_ALIGN_TOP_RIGHT, 0, 0);
+
+    title_label = line_label(side, &lv_font_montserrat_28, UI_COLOR_TEXT, 0, 68, w);
+    artist_label = line_label(side, &lv_font_montserrat_20, UI_COLOR_MUTED, 0, 108, w);
+    album_label = line_label(side, &lv_font_montserrat_16, UI_COLOR_MUTED, 0, 138, w);
+
+    progress_bar = lv_bar_create(side);
+    lv_obj_set_size(progress_bar, w, 6);
+    lv_obj_set_pos(progress_bar, 0, 180);
+    lv_obj_set_style_bg_color(progress_bar, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(progress_bar, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(progress_bar, UI_COLOR_ACCENT, LV_PART_INDICATOR);
+    elapsed_label = label(side, "", &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_set_pos(elapsed_label, 0, 194);
+    duration_label = label(side, "", &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_align(duration_label, LV_ALIGN_TOP_RIGHT, 0, 194);
+
+    lv_obj_t *transport = box(side, 0, 226, w, 84);
+    lv_obj_align(button(transport, LV_SYMBOL_PREV, &lv_font_montserrat_20, 64, 64, UI_COLOR_CARD,
+                        transport_clicked, 0),
+                 LV_ALIGN_CENTER, -100, 0);
+    lv_obj_t *play = button(transport, LV_SYMBOL_PLAY, &lv_font_montserrat_28, 84, 84,
+                            UI_COLOR_ACCENT, transport_clicked, 1);
+    lv_obj_center(play);
+    play_icon = lv_obj_get_child(play, 0);
+    lv_obj_align(button(transport, LV_SYMBOL_NEXT, &lv_font_montserrat_20, 64, 64, UI_COLOR_CARD,
+                        transport_clicked, 2),
+                 LV_ALIGN_CENTER, 100, 0);
+
+    lv_obj_t *volume = box(side, 0, 332, w, 52);
+    lv_obj_t *mute = button(volume, LV_SYMBOL_VOLUME_MAX, &lv_font_montserrat_20, 52, 52,
+                            UI_COLOR_CARD, mute_clicked, 0);
+    lv_obj_align(mute, LV_ALIGN_LEFT_MID, 0, 0);
+    mute_icon = lv_obj_get_child(mute, 0);
+    volume_slider = lv_slider_create(volume);
+    lv_slider_set_range(volume_slider, 0, 100);
+    lv_obj_set_size(volume_slider, w - 52 - 40, 10);
+    lv_obj_align(volume_slider, LV_ALIGN_RIGHT_MID, -14, 0);
+    lv_obj_set_style_bg_color(volume_slider, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(volume_slider, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(volume_slider, UI_COLOR_ACCENT, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(volume_slider, UI_COLOR_TEXT, LV_PART_KNOB);
+    lv_obj_add_event_cb(volume_slider, volume_released, LV_EVENT_RELEASED, NULL);
+
+    refresh_now();
+}
+
+/* ---- Browse and player lists ------------------------------------------- */
+
+static void tab_clicked(lv_event_t *event)
+{
+    tab = (tab_t)(intptr_t)lv_event_get_user_data(event);
+    queue_rebuild();
+}
+
+static void item_clicked(lv_event_t *event)
+{
+    const player_t *player = current();
+    const item_t *item = &items[tab][(intptr_t)lv_event_get_user_data(event)];
+    if (player != NULL) {
+        char value[20];
+        snprintf(value, sizeof(value), "\"%s\"", item->key);
+        panel_send_command("music", "play_item", player->key, value);
+    }
+    show_view(VIEW_NOW);
+}
+
+static void player_clicked(lv_event_t *event)
+{
+    selected = (int)(intptr_t)lv_event_get_user_data(event);
+    show_view(VIEW_NOW);
+}
+
+static lv_obj_t *list_below_header(int width, int height)
+{
+    lv_obj_t *list = lv_obj_create(root);
+    lv_obj_remove_style_all(list);
+    lv_obj_set_pos(list, 16, 64);
+    lv_obj_set_size(list, width - 32, height - 64);
+    lv_obj_set_style_bg_color(list, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(list, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(list, 16, 0);
+    lv_obj_set_style_clip_corner(list, true, 0);
+    lv_obj_set_style_pad_all(list, 8, 0);
+    lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    return list;
+}
+
+static lv_obj_t *list_row(lv_obj_t *list, const char *symbol, const char *text, lv_color_t color,
+                          lv_event_cb_t handler, intptr_t data)
+{
+    lv_obj_t *row = lv_button_create(list);
+    lv_obj_set_width(row, lv_pct(100));
+    lv_obj_set_height(row, 56);
+    lv_obj_set_style_bg_opa(row, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_color(row, UI_COLOR_BG, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(row, 0, 0);
+    lv_obj_set_style_radius(row, 10, 0);
+    lv_obj_set_style_pad_hor(row, 16, 0);
+    lv_obj_add_event_cb(row, handler, LV_EVENT_CLICKED, (void *)data);
+
+    lv_obj_align(label(row, symbol, &lv_font_montserrat_20, UI_COLOR_MUTED), LV_ALIGN_LEFT_MID, 0,
+                 0);
+    lv_obj_t *name = label(row, text, &lv_font_montserrat_20, color);
+    lv_obj_set_width(name, lv_pct(88));
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(name, LV_ALIGN_LEFT_MID, 44, 0);
+    return row;
+}
+
+static const char *kind_symbol(const char *kind)
+{
+    if (strcmp(kind, "radio") == 0) {
+        return LV_SYMBOL_AUDIO;
+    }
+    return strcmp(kind, "album") == 0 ? LV_SYMBOL_IMAGE : LV_SYMBOL_LIST;
+}
+
+static void build_browse(int width, int height)
+{
+    lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
+                        open_view, VIEW_NOW),
+                 LV_ALIGN_TOP_LEFT, 16, 8);
+    int x = 80;
+    for (int i = 0; i < TAB_COUNT; i++) {
+        lv_obj_t *tab_button =
+            button(root, tr(TAB_TITLES[i]), &lv_font_montserrat_16, LV_SIZE_CONTENT, 48,
+                   i == (int)tab ? UI_COLOR_ACCENT : UI_COLOR_CARD, tab_clicked, i);
+        lv_obj_set_style_pad_hor(tab_button, 22, 0);
+        lv_obj_set_pos(tab_button, x, 8);
+        lv_obj_update_layout(tab_button);
+        x += lv_obj_get_width(tab_button) + 10;
+    }
+    if (item_count[tab] == 0) {
+        lv_obj_align(label(root, tr(STR_NOTHING_HERE), &lv_font_montserrat_20, UI_COLOR_MUTED),
+                     LV_ALIGN_CENTER, 0, 20);
+        return;
+    }
+    lv_obj_t *list = list_below_header(width, height);
+    for (int i = 0; i < item_count[tab]; i++) {
+        list_row(list, kind_symbol(items[tab][i].kind), items[tab][i].name, UI_COLOR_TEXT,
+                 item_clicked, i);
+    }
+}
+
+static void build_players(int width, int height)
+{
+    lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
+                        open_view, VIEW_NOW),
+                 LV_ALIGN_TOP_LEFT, 16, 8);
+    lv_obj_set_pos(label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED), 80,
+                   20);
+    lv_obj_t *list = list_below_header(width, height);
+    for (int i = 0; i < player_count; i++) {
+        const char *symbol = players[i].state == PLAY_PLAYING ? LV_SYMBOL_PLAY : LV_SYMBOL_AUDIO;
+        list_row(list, symbol, players[i].name, i == selected ? UI_COLOR_ACCENT : UI_COLOR_TEXT,
+                 player_clicked, i);
+    }
+}
+
+static void rebuild(void)
+{
+    lv_obj_clean(root);
+    memset(eq_bars, 0, sizeof(eq_bars));
+    title_label = artist_label = album_label = NULL;
+    progress_bar = elapsed_label = duration_label = NULL;
+    play_icon = mute_icon = volume_slider = NULL;
+
+    int width = lv_obj_get_width(root), height = lv_obj_get_height(root) - 24;
+    if (view == VIEW_BROWSE && player_count > 0) {
+        build_browse(width, height);
+    } else if (view == VIEW_PLAYERS && player_count > 0) {
+        build_players(width, height);
+    } else {
+        view = VIEW_NOW;
+        build_now(width, height);
+    }
+}
+
+/* ---- Timers ------------------------------------------------------------ */
+
+/* The equaliser is decoration: it moves while music plays and has no
+ * connection to the audio. */
+static void animate_equaliser(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    const player_t *player = current();
+    if (view != VIEW_NOW || eq_bars[0] == NULL) {
+        return;
+    }
+    bool playing = player != NULL && player->available && player->state == PLAY_PLAYING;
+    for (int i = 0; i < EQ_BARS; i++) {
+        int now = lv_obj_get_height(eq_bars[i]);
+        int target = playing ? EQ_REST + rand() % (EQ_MAX - EQ_REST) : EQ_REST;
+        lv_obj_set_height(eq_bars[i], now + (target - now) / 2);
+    }
+}
+
+static void update_progress(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    refresh_now();
+}
+
+/* ---- Page interface ---------------------------------------------------- */
+
+void page_music_create(lv_obj_t *tile)
+{
+    root = lv_obj_create(tile);
+    lv_obj_remove_style_all(root);
+    lv_obj_set_scrollable(root, false);
+    lv_obj_set_size(root, lv_pct(100), lv_pct(100));
+    lv_obj_update_layout(root);
+    view = VIEW_NOW;
+    eq_timer = lv_timer_create(animate_equaliser, 120, NULL);
+    progress_timer = lv_timer_create(update_progress, 1000, NULL);
+    rebuild();
+}
+
+void page_music_destroy(void)
+{
+    if (eq_timer != NULL) {
+        lv_timer_delete(eq_timer);
+        lv_timer_delete(progress_timer);
+        eq_timer = progress_timer = NULL;
+    }
+    root = NULL;
+    memset(eq_bars, 0, sizeof(eq_bars));
+    title_label = NULL;
+}
+
+void page_music_refresh(void)
+{
+    if (root != NULL) {
+        refresh_now();
+    }
+}
+
+void page_music_show_view(int next)
+{
+    view = (view_t)next;
+    if (root != NULL) {
+        rebuild();
+    }
+}
+
+void page_music_set_players(const cJSON *model)
+{
+    char previous[12];
+    snprintf(previous, sizeof(previous), "%s", player_count > 0 ? players[selected].key : "");
+    player_t old[MAX_PLAYERS];
+    int old_count = player_count;
+    memcpy(old, players, sizeof(old));
+
+    player_count = 0;
+    selected = 0;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, "players"))
+    {
+        if (player_count >= MAX_PLAYERS) {
+            break;
+        }
+        player_t *player = &players[player_count];
+        memset(player, 0, sizeof(*player));
+        copy_string(player->key, sizeof(player->key), entry, "key");
+        /* Keep the state already received for this player. */
+        for (int i = 0; i < old_count; i++) {
+            if (strcmp(old[i].key, player->key) == 0) {
+                *player = old[i];
+            }
+        }
+        copy_string(player->name, sizeof(player->name), entry, "name");
+        if (strcmp(player->key, previous) == 0) {
+            selected = player_count;
+        }
+        player_count++;
+    }
+    if (root != NULL) {
+        rebuild();
+    }
+}
+
+void page_music_set_player(const char *key, const cJSON *model)
+{
+    player_t *player = NULL;
+    for (int i = 0; i < player_count; i++) {
+        if (strcmp(players[i].key, key) == 0) {
+            player = &players[i];
+        }
+    }
+    if (player == NULL && player_count < MAX_PLAYERS) {
+        /* State can arrive before the panel's player list; keep it. */
+        player = &players[player_count++];
+        memset(player, 0, sizeof(*player));
+        snprintf(player->key, sizeof(player->key), "%s", key);
+    }
+    if (player == NULL) {
+        return;
+    }
+    char state[12];
+    copy_string(state, sizeof(state), model, "state");
+    player->available = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "available"));
+    player->state = strcmp(state, "playing") == 0  ? PLAY_PLAYING
+                    : strcmp(state, "paused") == 0 ? PLAY_PAUSED
+                                                   : PLAY_IDLE;
+    copy_string(player->title, sizeof(player->title), model, "title");
+    copy_string(player->artist, sizeof(player->artist), model, "artist");
+    copy_string(player->album, sizeof(player->album), model, "album");
+    player->duration = number_or(model, "duration", 0);
+    player->position = number_or(model, "position", 0);
+    player->position_at = number_or(model, "position_at", 0);
+    player->volume = (int)number_or(model, "volume", 0);
+    player->muted = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "muted"));
+    if (root != NULL && player == current()) {
+        refresh_now();
+    }
+}
+
+void page_music_set_library(const cJSON *model)
+{
+    for (int t = 0; t < TAB_COUNT; t++) {
+        item_count[t] = 0;
+        const cJSON *entry;
+        cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, TAB_NAMES[t]))
+        {
+            if (item_count[t] >= MAX_ITEMS) {
+                break;
+            }
+            item_t *item = &items[t][item_count[t]++];
+            copy_string(item->key, sizeof(item->key), entry, "key");
+            copy_string(item->name, sizeof(item->name), entry, "name");
+            copy_string(item->kind, sizeof(item->kind), entry, "kind");
+        }
+    }
+    if (root != NULL && view == VIEW_BROWSE) {
+        rebuild();
+    }
+}

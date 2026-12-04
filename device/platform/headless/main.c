@@ -2,6 +2,7 @@
  * a BMP. Needs no display, SDL or broker, so it runs in CI.
  *
  *   panel_headless --lang nl --page 0 --out climate.bmp
+ *   panel_headless --page 1 --music-view 1 --out browse.bmp
  */
 #include <stdint.h>
 #include <stdio.h>
@@ -72,7 +73,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp";
-    int width = 800, height = 480, page = 0;
+    int width = 800, height = 480, page = 0, music_view = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -80,6 +81,8 @@ int main(int argc, char **argv)
             out = argv[i + 1];
         } else if (strcmp(argv[i], "--page") == 0) {
             page = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--music-view") == 0) {
+            music_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--width") == 0) {
             width = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--height") == 0) {
@@ -103,6 +106,9 @@ int main(int argc, char **argv)
     panel_on_connected();
     panel_demo_load(language);
     ui_show_page(page);
+    if (music_view != 0) {
+        page_music_show_view(music_view);
+    }
 
     for (int i = 0; i < 60; i++) {
         now_ms += 16;
