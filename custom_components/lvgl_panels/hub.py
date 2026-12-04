@@ -30,6 +30,13 @@ from homeassistant.helpers.storage import Store
 
 from .const import (
     COALESCE_SECONDS,
+    CONF_CLIMATE,
+    CONF_FAVOURITE_LIGHTS,
+    CONF_LIGHT_AREAS,
+    CONF_PANELS,
+    CONF_PLAYERS,
+    CONF_WEATHER_ENTITY,
+    CONF_WINDER,
     CONTRACT_VERSION,
     DOMAIN,
     ENERGY_LIVE_SECONDS,
@@ -40,6 +47,7 @@ from .const import (
     PAGE_ENERGY,
     PAGE_LIGHTS,
     PAGE_MUSIC,
+    PAGE_WINDER,
     PANEL_ID_PATTERN,
     SIGNAL_PANEL_ADDED,
     SIGNAL_PANEL_UPDATED,
@@ -49,7 +57,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import Panel
-from .pages import climate, energy, lights, music, weather
+from .pages import climate, energy, lights, music, weather, winder
 from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
@@ -99,6 +107,8 @@ class PanelHub:
         # Energy: the Energy dashboard's sources and a listener on live power.
         self._energy = energy.EnergySources()
         self._energy_tracker: CALLBACK_TYPE | None = None
+        # Watch winder: a listener on the entities chosen in the options.
+        self._winder_tracker: CALLBACK_TYPE | None = None
         # Shared: the weather entity every panel shows, and its listener.
         self._weather_entity: str | None = None
         self._weather_tracker: CALLBACK_TYPE | None = None
@@ -150,6 +160,7 @@ class PanelHub:
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
         self._refresh_weather()
+        self._refresh_winder()
         self._schedule("library", self._publish_library)
         self._schedule("energy", self._refresh_energy)
 
@@ -167,6 +178,9 @@ class PanelHub:
         if self._energy_tracker is not None:
             self._energy_tracker()
             self._energy_tracker = None
+        if self._winder_tracker is not None:
+            self._winder_tracker()
+            self._winder_tracker = None
         for cancel in self._pending.values():
             cancel()
         self._pending.clear()
@@ -272,6 +286,7 @@ class PanelHub:
         self._refresh_panel(panel_id)
         self._schedule("weather", self._publish_weather)
         self._schedule("energy", self._refresh_energy)
+        self._schedule("winder", self._publish_winder)
 
     async def _handle_command(self, msg: mqtt.ReceiveMessage) -> None:
         """Validate an intent from a panel, carry it out and acknowledge it."""
@@ -320,6 +335,8 @@ class PanelHub:
             await music.async_handle_command(
                 self.hass, self._players.get(panel_id, []), self.library, command
             )
+        elif page == PAGE_WINDER:
+            await winder.async_handle_command(self.hass, self._winder_config(), command)
         elif page == PAGE_LIGHTS:
             await lights.async_handle_command(
                 self.hass, self._rooms.get(panel_id, []), command
@@ -339,7 +356,9 @@ class PanelHub:
     @callback
     def _refresh_weather(self) -> None:
         """Resolve the weather entity, track it and publish the weather."""
-        entity_id = weather.resolve(self.hass)
+        entity_id = weather.resolve(
+            self.hass, self.entry.options.get(CONF_WEATHER_ENTITY)
+        )
         if entity_id != self._weather_entity or self._weather_tracker is None:
             if self._weather_tracker is not None:
                 self._weather_tracker()
@@ -365,12 +384,14 @@ class PanelHub:
         )
         area_id = device.area_id if device else None
 
+        settings = self.entry.options.get(CONF_PANELS, {}).get(panel_id, {})
+
         zones: list[str] = []
         if supported and PAGE_CLIMATE in panel.pages:
-            zones = climate.resolve(self.hass, area_id)
+            zones = climate.resolve(self.hass, area_id, settings.get(CONF_CLIMATE))
         players: list[str] = []
         if supported and PAGE_MUSIC in panel.pages:
-            players = music.resolve(self.hass, area_id)
+            players = music.resolve(self.hass, area_id, settings.get(CONF_PLAYERS))
 
         if zones != self._zones.get(panel_id) or panel_id not in self._trackers:
             if tracker := self._trackers.pop(panel_id, None):
@@ -389,7 +410,12 @@ class PanelHub:
         self._players[panel_id] = players
         self._update_shared_players()
         self._rooms[panel_id] = (
-            lights.resolve(self.hass, area_id)
+            lights.resolve(
+                self.hass,
+                area_id,
+                settings.get(CONF_LIGHT_AREAS),
+                settings.get(CONF_FAVOURITE_LIGHTS),
+            )
             if supported and PAGE_LIGHTS in panel.pages
             else []
         )
@@ -595,6 +621,35 @@ class PanelHub:
             return
         await self._publish_if_changed(
             self.topics.shared_library, await self.library.async_refresh()
+        )
+
+    def _winder_config(self) -> dict[str, str]:
+        """Return the watch winder's entities from the options."""
+        return self.entry.options.get(CONF_WINDER, {})
+
+    @callback
+    def _refresh_winder(self) -> None:
+        """Track the watch winder's entities and publish the page."""
+        if self._winder_tracker is not None:
+            self._winder_tracker()
+            self._winder_tracker = None
+
+        @callback
+        def winder_changed(event: Event[Any]) -> None:
+            self._schedule("winder", self._publish_winder)
+
+        if entities := winder.tracked_entities(self._winder_config()):
+            self._winder_tracker = async_track_state_change_event(
+                self.hass, entities, winder_changed
+            )
+        self._schedule("winder", self._publish_winder)
+
+    async def _publish_winder(self) -> None:
+        """Publish the watch winder for all panels."""
+        if not any(PAGE_WINDER in panel.pages for panel in self.panels.values()):
+            return
+        await self._publish_if_changed(
+            self.topics.shared_winder, winder.build(self.hass, self._winder_config())
         )
 
     def _wants_energy(self) -> bool:

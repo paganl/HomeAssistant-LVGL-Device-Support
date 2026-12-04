@@ -34,12 +34,15 @@ SUN_ENTITY = "sun.sun"
 STATE_BELOW_HORIZON = "below_horizon"
 
 
-def resolve(hass: HomeAssistant) -> str | None:
+def resolve(hass: HomeAssistant, configured: str | None = None) -> str | None:
     """Return the weather entity panels show.
 
-    A weather entity carrying the panel label wins; otherwise the first
-    enabled weather entity is used.
+    The entity chosen in the integration's settings wins, then a weather
+    entity carrying the panel label; otherwise the first enabled weather
+    entity is used.
     """
+    if configured:
+        return configured
     entity_reg = er.async_get(hass)
     labelled = sorted(
         entry.entity_id

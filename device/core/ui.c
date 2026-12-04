@@ -18,6 +18,7 @@ static bool has_climate;
 static bool has_music;
 static bool has_lights;
 static bool has_energy;
+static bool has_winder;
 static int ui_width;
 static int ui_height;
 
@@ -168,6 +169,10 @@ void ui_set_pages(const cJSON *pages)
         page_energy_destroy();
         has_energy = false;
     }
+    if (has_winder) {
+        page_winder_destroy();
+        has_winder = false;
+    }
     if (tileview != NULL) {
         lv_obj_delete(tileview);
         lv_obj_delete(dots);
@@ -211,6 +216,9 @@ void ui_set_pages(const cJSON *pages)
         } else if (strcmp(page->valuestring, "energy") == 0 && !has_energy) {
             page_energy_create(tile);
             has_energy = true;
+        } else if (strcmp(page->valuestring, "winder") == 0 && !has_winder) {
+            page_winder_create(tile);
+            has_winder = true;
         } else {
             placeholder_create(tile, page_title(page->valuestring));
         }

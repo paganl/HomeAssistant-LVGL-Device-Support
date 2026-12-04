@@ -386,6 +386,10 @@ All decisions below are proposed in discussion and none has been explicitly conf
 
 Rejected outright: devices using the Home Assistant WebSocket API directly (needs entity IDs and tokens on the device), the ESPHome native API (entity-centric and no shared code with the Pi), and HTTP polling.
 
+### Entity settings
+
+Entities can be chosen in the integration's settings instead of being discovered. Global entries (weather, watch winder) are set once for every panel; panel entries (thermostats, music players, light rooms, favourite lights) are set per panel. Empty fields fall back to discovery from the panel's area and the `lvgl_panel` label. Devices still never see an entity ID.
+
 ### Open questions
 
 - [x] Is there already an MQTT broker running alongside Home Assistant?

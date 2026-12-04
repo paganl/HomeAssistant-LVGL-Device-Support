@@ -55,6 +55,10 @@ void page_energy_destroy(void);
 void page_energy_set_today(const cJSON *model);
 void page_energy_set_live(const cJSON *model);
 
+void page_winder_create(lv_obj_t *tile);
+void page_winder_destroy(void);
+void page_winder_set(const cJSON *model);
+
 void page_lights_create(lv_obj_t *tile);
 void page_lights_destroy(void);
 void page_lights_set_rooms(const cJSON *model);

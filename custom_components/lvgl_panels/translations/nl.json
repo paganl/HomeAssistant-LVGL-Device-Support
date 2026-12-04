@@ -31,5 +31,76 @@
     "mqtt_unavailable": {
       "message": "De MQTT-integratie is niet beschikbaar."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Instellingen LVGL Panels",
+        "menu_options": {
+          "global": "Globale items (alle panelen)",
+          "winder": "Horlogeopwinder",
+          "panel": "Eén paneel"
+        }
+      },
+      "global": {
+        "title": "Globale items",
+        "description": "Deze gelden voor elk paneel. Laat een veld leeg om de hub te laten kiezen.",
+        "data": {
+          "weather_entity": "Weer"
+        },
+        "data_description": {
+          "weather_entity": "De weerentiteit in de statusbalk en op het ruststand-scherm. Indien leeg wordt een weerentiteit met het label LVGL panel gebruikt, of anders de eerste."
+        }
+      },
+      "winder": {
+        "title": "Horlogeopwinder",
+        "description": "Kies de entiteit achter elke waarde op de pagina van de horlogeopwinder. Laat een veld leeg om die waarde te verbergen.",
+        "data": {
+          "status": "Status",
+          "turns_today": "Omwentelingen vandaag",
+          "turns_target": "Omwentelingen per dag",
+          "turns_cw": "Omwentelingen rechtsom vandaag",
+          "turns_ccw": "Omwentelingen linksom vandaag",
+          "cycle_turns": "Omwentelingen voltooid in deze cyclus",
+          "cycle_target": "Omwentelingen per cyclus",
+          "next_cycle": "Volgende cyclus (minuten)",
+          "interval": "Cyclusinterval (minuten)",
+          "schedule_start": "Begin schema",
+          "schedule_end": "Einde schema",
+          "start": "Cyclus starten",
+          "stop": "Cyclus stoppen"
+        },
+        "data_description": {
+          "status": "Een sensor waarvan de status de toestand van de opwinder is, bijvoorbeeld Winding of Idle.",
+          "start": "Een knop, schakelaar of script dat een opwindcyclus start.",
+          "stop": "Een knop, schakelaar of script dat het opwinden stopt."
+        }
+      },
+      "panel": {
+        "title": "Kies een paneel",
+        "data": {
+          "panel": "Paneel"
+        }
+      },
+      "panel_settings": {
+        "title": "Paneel {panel}",
+        "description": "Items voor alleen dit paneel. Laat een veld leeg om de hub te laten kiezen op basis van de ruimte van het paneel en het label LVGL panel.",
+        "data": {
+          "climate": "Thermostaten",
+          "players": "Muziekspelers",
+          "light_areas": "Kamers op de verlichtingspagina",
+          "favourite_lights": "Favoriete lampen en scènes"
+        },
+        "data_description": {
+          "climate": "Maximaal vier, in de getoonde volgorde. De eerste wordt groot weergegeven.",
+          "players": "Maximaal acht, in de getoonde volgorde. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen.",
+          "light_areas": "Maximaal acht kamers, in de getoonde volgorde.",
+          "favourite_lights": "Samen getoond als de kamer Favorieten, in welke kamer ze ook staan."
+        }
+      }
+    },
+    "abort": {
+      "no_panels": "Er heeft zich nog geen paneel aangemeld. Start een paneel en probeer het opnieuw."
+    }
   }
 }

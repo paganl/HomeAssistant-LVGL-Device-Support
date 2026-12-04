@@ -95,6 +95,13 @@ void panel_demo_load(const char *language)
         "energy/live",
         "{\"available\":true,\"grid_w\":350,\"solar_w\":2400,\"battery_w\":-500,\"home_w\":2250}");
 
+    panel_inject_shared(
+        "winder/state",
+        "{\"available\":true,\"status\":\"Winding\",\"running\":true,\"can_start\":true,"
+        "\"can_stop\":true,\"schedule_start\":\"06:00\",\"schedule_end\":\"23:00\","
+        "\"turns_today\":122,\"turns_target\":650,\"turns_cw\":72,\"turns_ccw\":50,"
+        "\"cycle_turns\":22,\"cycle_target\":25,\"next_cycle\":0.0,\"interval\":14.0}");
+
     long hour = (long)time(NULL) / 3600 * 3600;
     char weather[640];
     snprintf(weather, sizeof(weather),

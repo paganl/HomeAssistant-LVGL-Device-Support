@@ -53,3 +53,32 @@ PAGE_ENERGY: Final = "energy"
 # Live power changes constantly; it is published at most this often.
 ENERGY_LIVE_SECONDS: Final = 5
 ENERGY_TODAY_MINUTES: Final = 5
+
+# Options. Global settings apply to every panel; panel settings are stored
+# per panel ID. Anything left empty falls back to automatic discovery from
+# areas and the panel label.
+CONF_WEATHER_ENTITY: Final = "weather_entity"
+CONF_WINDER: Final = "winder"
+CONF_PANELS: Final = "panels"
+CONF_PANEL: Final = "panel"
+CONF_CLIMATE: Final = "climate"
+CONF_PLAYERS: Final = "players"
+CONF_LIGHT_AREAS: Final = "light_areas"
+CONF_FAVOURITE_LIGHTS: Final = "favourite_lights"
+
+PAGE_WINDER: Final = "winder"
+# The watch winder's values, each mapped to an entity in the options.
+WINDER_SENSOR_ROLES: Final = (
+    "status",
+    "turns_today",
+    "turns_target",
+    "turns_cw",
+    "turns_ccw",
+    "cycle_turns",
+    "cycle_target",
+    "next_cycle",
+    "interval",
+    "schedule_start",
+    "schedule_end",
+)
+WINDER_ACTION_ROLES: Final = ("start", "stop")

@@ -56,6 +56,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/energy/#", shared_prefix);
     transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/winder/state", shared_prefix);
+    transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
 
@@ -116,6 +118,14 @@ static void handle_shared(const char *suffix, const char *payload, size_t len)
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {
             weather_set(model);
+            cJSON_Delete(model);
+        }
+        return;
+    }
+    if (strcmp(suffix, "winder/state") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            page_winder_set(model);
             cJSON_Delete(model);
         }
         return;
