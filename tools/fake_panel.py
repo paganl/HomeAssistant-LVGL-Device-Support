@@ -24,6 +24,12 @@ def main() -> None:
     parser.add_argument("--password")
     parser.add_argument("--base-topic", default="lvgl")
     parser.add_argument("--panel-id", default="sim-0001")
+    parser.add_argument(
+        "--set-target",
+        nargs=2,
+        metavar=("KEY", "TEMPERATURE"),
+        help="after connecting, send a climate set_target intent for this zone key",
+    )
     args = parser.parse_args()
 
     prefix = f"{args.base_topic}/panel/{args.panel_id}"
@@ -47,6 +53,15 @@ def main() -> None:
         client.subscribe(f"{prefix}/#", qos=1)
         client.publish(f"{prefix}/status", "online", qos=1, retain=True)
         client.publish(f"{prefix}/hello", json.dumps(hello), qos=1)
+        if args.set_target:
+            intent = {
+                "id": "fake-1",
+                "page": "climate",
+                "action": "set_target",
+                "key": args.set_target[0],
+                "value": float(args.set_target[1]),
+            }
+            client.publish(f"{prefix}/cmd", json.dumps(intent), qos=1)
 
     def on_message(client, userdata, msg):
         print(f"{msg.topic}: {msg.payload.decode(errors='replace')}")

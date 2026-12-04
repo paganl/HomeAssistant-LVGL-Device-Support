@@ -13,8 +13,8 @@ Early development. This release contains the foundation of the hub:
 | Part | State |
 | --- | --- |
 | Hub: config flow, panel registration, availability, retained config | Working, tested |
-| Hub: page view models (climate, music, lights, energy, EV, watch winder) | Not started |
-| Hub: commands from panels | Not started |
+| Hub: climate page (view model and commands) | Working, tested |
+| Hub: music, lights, energy, EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
 | Device app and desktop simulator | Not started |
 
@@ -55,6 +55,32 @@ A panel announces itself on `<base>/panel/<id>/hello`. The hub then:
 
 Panels are remembered across restarts and show as disconnected until they report in.
 
+## Climate page
+
+A panel that lists the `climate` page gets a retained view model on `<base>/panel/<id>/state/climate`. You choose what it shows with standard Home Assistant features, not entity IDs:
+
+1. **Assign the panel's device to an area.** Thermostats in that area become the panel's first zones.
+2. **Add thermostats from other rooms** by giving them a label named `LVGL panel` (label ID `lvgl_panel`).
+
+Up to four zones are sent. Each zone carries an opaque `key` instead of an entity ID:
+
+```json
+{"unit":"°C","zones":[{"key":"3f9a1c2e","name":"Living room","available":true,
+  "current":20.5,"target":21.0,"min":7,"max":30,"step":0.5,"mode":"heat",
+  "modes":["off","heat"],"action":"heating","preset":"home",
+  "presets":["home","away"],"humidity":48}]}
+```
+
+Changes within 200 ms are merged into one message, and nothing is sent if the view model did not change.
+
+A panel changes things by publishing an intent on `<base>/panel/<id>/cmd`:
+
+```json
+{"id":"c1","page":"climate","action":"set_target","key":"3f9a1c2e","value":21.5}
+```
+
+Actions are `set_target`, `set_mode` and `set_preset`. The hub checks that the key belongs to one of that panel's zones and that the value is allowed, makes the service call, and replies on `<base>/panel/<id>/ack` with `{"id":"c1","ok":true}` or `{"id":"c1","ok":false,"error":"out_of_range"}`.
+
 ## Try it without hardware
 
 `tools/fake_panel.py` pretends to be a panel:
@@ -64,7 +90,9 @@ pip install paho-mqtt
 python tools/fake_panel.py --host <broker> --user <user> --password <password>
 ```
 
-A device named **Panel sim-0001** appears in Home Assistant, and the script prints the config the hub sends back.
+A device named **Panel sim-0001** appears in Home Assistant, and the script prints everything the hub sends back: the config, then the climate view model once the device is in an area with a thermostat.
+
+To send an intent, add `--set-target <key> <temperature>` with a key from the printed view model.
 
 ## Removal
 
