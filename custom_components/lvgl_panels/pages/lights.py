@@ -77,11 +77,18 @@ class Room:
         return "favourites" if self.area_id == FAVOURITES_ID else "room"
 
 
-def resolve(hass: HomeAssistant, area_id: str | None) -> list[Room]:
+def resolve(
+    hass: HomeAssistant,
+    area_id: str | None,
+    areas: list[str] | None = None,
+    favourite_ids: list[str] | None = None,
+) -> list[Room]:
     """Return the rooms a panel offers.
 
     The panel's own room comes first, then the favourites (lights and scenes
     with the panel label, from any room), then every other room with lights.
+    Rooms chosen in the panel's settings replace that list, in the order
+    chosen; favourites chosen there replace the labelled ones.
     """
     area_reg = ar.async_get(hass)
     rooms: dict[str, Room] = {}
@@ -94,7 +101,11 @@ def resolve(hass: HomeAssistant, area_id: str | None) -> list[Room]:
             or entry.entity_category is not None
         ):
             continue
-        if PANEL_LABEL in entry.labels:
+        if (
+            entry.entity_id in favourite_ids
+            if favourite_ids
+            else PANEL_LABEL in entry.labels
+        ):
             target = (
                 favourites.lights if entry.domain == LIGHT_DOMAIN else favourites.scenes
             )
@@ -109,10 +120,13 @@ def resolve(hass: HomeAssistant, area_id: str | None) -> list[Room]:
         (room.lights if entry.domain == LIGHT_DOMAIN else room.scenes).append(
             entry.entity_id
         )
-    ordered = sorted(
-        (room for room in rooms.values() if room.lights),
-        key=lambda room: (room.area_id != area_id, room.name.casefold()),
-    )
+    if areas:
+        ordered = [rooms[a] for a in areas if a in rooms and rooms[a].lights]
+    else:
+        ordered = sorted(
+            (room for room in rooms.values() if room.lights),
+            key=lambda room: (room.area_id != area_id, room.name.casefold()),
+        )
     if favourites.lights:
         own = 1 if ordered and ordered[0].area_id == area_id else 0
         ordered.insert(own, favourites)

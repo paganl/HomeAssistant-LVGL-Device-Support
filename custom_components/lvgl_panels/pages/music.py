@@ -63,8 +63,16 @@ LIBRARY_TABS: dict[str, list[tuple[str, bool]]] = {
 }
 
 
-def resolve(hass: HomeAssistant, area_id: str | None) -> list[str]:
-    """Return the Music Assistant players for a panel, its own area first."""
+def resolve(
+    hass: HomeAssistant, area_id: str | None, configured: list[str] | None = None
+) -> list[str]:
+    """Return the players for a panel.
+
+    Players chosen in the panel's settings are used as they are. Otherwise the
+    panel is offered every Music Assistant player, its own area first.
+    """
+    if configured:
+        return list(configured)[:MAX_MUSIC_PLAYERS]
     entries = [
         entry
         for entry in er.async_get(hass).entities.values()

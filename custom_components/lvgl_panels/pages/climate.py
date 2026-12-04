@@ -52,12 +52,17 @@ def _climate_entities(entries: list[er.RegistryEntry]) -> list[str]:
     )
 
 
-def resolve(hass: HomeAssistant, area_id: str | None) -> list[str]:
-    """Return the climate entities for a panel, its own area first.
+def resolve(
+    hass: HomeAssistant, area_id: str | None, configured: list[str] | None = None
+) -> list[str]:
+    """Return the climate entities for a panel.
 
-    Zones are the climate entities in the panel's area, followed by any climate
+    Zones chosen in the panel's settings are used as they are. Otherwise zones
+    are the climate entities in the panel's area, followed by any climate
     entity carrying the panel label, up to the page's limit.
     """
+    if configured:
+        return list(configured)[:MAX_CLIMATE_ZONES]
     entity_reg = er.async_get(hass)
     zones: list[str] = []
     if area_id:

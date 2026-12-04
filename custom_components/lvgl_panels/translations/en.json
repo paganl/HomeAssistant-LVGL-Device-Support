@@ -31,5 +31,76 @@
     "mqtt_unavailable": {
       "message": "The MQTT integration is not available."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "LVGL Panels settings",
+        "menu_options": {
+          "global": "Global entries (all panels)",
+          "winder": "Watch winder",
+          "panel": "One panel"
+        }
+      },
+      "global": {
+        "title": "Global entries",
+        "description": "These apply to every panel. Leave a field empty to let the hub choose.",
+        "data": {
+          "weather_entity": "Weather"
+        },
+        "data_description": {
+          "weather_entity": "The weather entity shown in the status bar and on the idle screen. If empty, a weather entity with the LVGL panel label is used, or else the first one."
+        }
+      },
+      "winder": {
+        "title": "Watch winder",
+        "description": "Choose the entity behind each value on the watch winder page. Leave a field empty to hide that value.",
+        "data": {
+          "status": "Status",
+          "turns_today": "Turns today",
+          "turns_target": "Turns per day",
+          "turns_cw": "Clockwise turns today",
+          "turns_ccw": "Counter-clockwise turns today",
+          "cycle_turns": "Turns completed in this cycle",
+          "cycle_target": "Turns per cycle",
+          "next_cycle": "Next cycle (minutes)",
+          "interval": "Cycle interval (minutes)",
+          "schedule_start": "Schedule start",
+          "schedule_end": "Schedule end",
+          "start": "Start cycle",
+          "stop": "Stop cycle"
+        },
+        "data_description": {
+          "status": "A sensor whose state is the winder's state, for example Winding or Idle.",
+          "start": "A button, switch or script that starts a winding cycle.",
+          "stop": "A button, switch or script that stops winding."
+        }
+      },
+      "panel": {
+        "title": "Choose a panel",
+        "data": {
+          "panel": "Panel"
+        }
+      },
+      "panel_settings": {
+        "title": "Panel {panel}",
+        "description": "Entries for this panel only. Leave a field empty to let the hub choose from the panel's area and the LVGL panel label.",
+        "data": {
+          "climate": "Thermostats",
+          "players": "Music players",
+          "light_areas": "Rooms on the lights page",
+          "favourite_lights": "Favourite lights and scenes"
+        },
+        "data_description": {
+          "climate": "Up to four, in the order shown. The first is shown large.",
+          "players": "Up to eight, in the order shown. Use Music Assistant players to be able to browse and play the library.",
+          "light_areas": "Up to eight rooms, in the order shown.",
+          "favourite_lights": "Shown together as a Favourites room, whichever rooms they are in."
+        }
+      }
+    },
+    "abort": {
+      "no_panels": "No panel has announced itself yet. Start a panel, then try again."
+    }
   }
 }
