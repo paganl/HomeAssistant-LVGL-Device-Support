@@ -16,9 +16,10 @@ Early development. This release contains the foundation of the hub:
 | Hub: climate page (view model and commands) | Working, tested |
 | Hub: music page (Music Assistant players, library, commands) | Working, tested against a stand-in for Music Assistant |
 | Hub: weather (conditions and four-hour rain forecast) | Working, tested against a stand-in forecast |
-| Hub: lights, energy, EV and watch winder pages | Not started |
+| Hub: lights page (rooms, favourites, colour, scenes) | Working, tested |
+| Hub: energy, EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate and music pages, weather and idle screen, English and Dutch | Working in the simulator |
+| Device app: shared core, climate, music and lights pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -108,6 +109,35 @@ Intents use `"page":"music"` and the player's key:
 | `refresh_library` | none |
 
 Not built yet: album art, filtering playlists by provider, and search.
+
+## Lights page
+
+The lights page shows one room at a time. It opens on the panel's own room and has a switcher to every other room with lights, so a panel is not limited to the room it hangs in.
+
+![Lights page](docs/images/lights-en.png)
+
+- **Rooms:** every Home Assistant area that contains light entities (up to eight rooms, twelve lights and four scenes each). The panel's own area comes first.
+- **Favourites:** give lights or scenes from any rooms the `LVGL panel` label and they appear together as a "Favourites" room, second in the list. Use it for a panel that should control lights across several rooms on one screen.
+- **Tap** a light to toggle it. **Press and hold** a light to open brightness, warmth and, for colour bulbs, colour and colour strength.
+- **Scenes** in the room appear as buttons along the top, next to **All off**.
+
+| Topic | Carries |
+| --- | --- |
+| `<base>/panel/<id>/state/lights` | The rooms this panel offers, in order: `{"rooms":[{"key","name","kind"}]}` |
+| `<base>/shared/lights/<room key>/state` | One room's lights and scenes, published once for all panels |
+
+Each light carries `key`, `name`, `available`, `on`, `brightness` (1 to 100), `supports` (`brightness`, `color_temp`, `color`), `color_temp`, `min_temp`, `max_temp` (kelvin) and `hs`.
+
+Intents use `"page":"lights"`:
+
+| Action | Key | Value |
+| --- | --- | --- |
+| `toggle` | light | none |
+| `set_brightness` | light | 0 to 100 (0 turns the light off) |
+| `set_color_temp` | light | kelvin, within the light's range |
+| `set_color` | light | `[hue 0-360, saturation 0-100]` |
+| `scene` | scene | none |
+| `all_off` | room | none |
 
 ## Weather and idle screen
 

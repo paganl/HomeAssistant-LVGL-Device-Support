@@ -3,6 +3,7 @@
 #define PANEL_UI_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "cJSON.h"
 #include "lvgl.h"
@@ -48,6 +49,13 @@ lv_obj_t *weather_icon_create(lv_obj_t *parent, int size, const char *condition,
 void page_climate_create(lv_obj_t *tile);
 void page_climate_update(const cJSON *model);
 void page_climate_destroy(void);
+
+void page_lights_create(lv_obj_t *tile);
+void page_lights_destroy(void);
+void page_lights_set_rooms(const cJSON *model);
+void page_lights_set_room(const char *key, const cJSON *model);
+/* Open a view of the lights page: 0 grid, 1 rooms, 2 one light (by position). */
+void page_lights_show_view(int view, int light_index);
 
 void page_music_create(lv_obj_t *tile);
 void page_music_destroy(void);

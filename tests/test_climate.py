@@ -218,7 +218,7 @@ async def test_commands_are_validated(
         ({"action": "set_mode", "value": "cool"}, "invalid_value"),
         ({"action": "set_preset", "value": "party"}, "invalid_value"),
         ({"action": "explode"}, "unknown_action"),
-        ({"action": "set_target", "value": 21, "page": "lights"}, "unknown_page"),
+        ({"action": "set_target", "value": 21, "page": "energy"}, "unknown_page"),
     ]
     for command, error in cases:
         ack = await _command(hass, mqtt_mock, **command)

@@ -74,7 +74,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -82,6 +82,10 @@ int main(int argc, char **argv)
             out = argv[i + 1];
         } else if (strcmp(argv[i], "--page") == 0) {
             page = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--lights-view") == 0) {
+            lights_view = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--light") == 0) {
+            light = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--idle") == 0) {
             idle = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--condition") == 0) {
@@ -122,6 +126,9 @@ int main(int argc, char **argv)
     }
     if (idle != 0) {
         ui_show_idle(true);
+    }
+    if (lights_view != 0) {
+        page_lights_show_view(lights_view, light);
     }
     if (music_view != 0) {
         page_music_show_view(music_view);

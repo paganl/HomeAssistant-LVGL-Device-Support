@@ -46,6 +46,10 @@ class Topics:
         """Retained topic for the music library, shared by all panels."""
         return f"{self.base}/shared/media/library"
 
+    def shared_room(self, room_key: str) -> str:
+        """Retained topic for one room's lights, shared by all panels."""
+        return f"{self.base}/shared/lights/{room_key}/state"
+
     @property
     def shared_weather(self) -> str:
         """Retained topic for the weather, shared by all panels."""

@@ -34,6 +34,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NOTHING_HERE] = "Nothing here yet",
             [STR_CHOOSE_PLAYER] = "Choose a player",
             [STR_RAIN_NEXT_HOURS] = "Chance of rain",
+            [STR_ALL_OFF] = "All off",
+            [STR_CHOOSE_ROOM] = "Choose a room",
+            [STR_NO_LIGHTS] = "No lights found",
+            [STR_BRIGHTNESS] = "Brightness",
+            [STR_WARMTH] = "Warmth",
+            [STR_COLOUR] = "Colour",
+            [STR_SATURATION] = "Colour strength",
+            [STR_ON] = "On",
+            [STR_OFF] = "Off",
         },
     [LANG_NL] =
         {
@@ -61,6 +70,15 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NOTHING_HERE] = "Hier staat nog niets",
             [STR_CHOOSE_PLAYER] = "Kies een speler",
             [STR_RAIN_NEXT_HOURS] = "Kans op regen",
+            [STR_ALL_OFF] = "Alles uit",
+            [STR_CHOOSE_ROOM] = "Kies een kamer",
+            [STR_NO_LIGHTS] = "Geen lampen gevonden",
+            [STR_BRIGHTNESS] = "Helderheid",
+            [STR_WARMTH] = "Kleurtemperatuur",
+            [STR_COLOUR] = "Kleur",
+            [STR_SATURATION] = "Kleursterkte",
+            [STR_ON] = "Aan",
+            [STR_OFF] = "Uit",
         },
 };
 

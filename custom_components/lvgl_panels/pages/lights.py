@@ -1,0 +1,253 @@
+"""The lights page: lights and scenes by room, and commands."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from homeassistant.components.light import (
+    ATTR_BRIGHTNESS,
+    ATTR_BRIGHTNESS_PCT,
+    ATTR_COLOR_TEMP_KELVIN,
+    ATTR_HS_COLOR,
+    ATTR_MAX_COLOR_TEMP_KELVIN,
+    ATTR_MIN_COLOR_TEMP_KELVIN,
+    ATTR_SUPPORTED_COLOR_MODES,
+    DOMAIN as LIGHT_DOMAIN,
+    ColorMode,
+)
+from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TOGGLE,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    STATE_ON,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar, entity_registry as er
+
+from ..const import (
+    MAX_LIGHT_ROOMS,
+    MAX_LIGHTS_PER_ROOM,
+    MAX_SCENES_PER_ROOM,
+    PANEL_LABEL,
+)
+from .common import CommandError, entity_area, opaque_key
+
+COLOR_MODES = {
+    ColorMode.HS,
+    ColorMode.RGB,
+    ColorMode.RGBW,
+    ColorMode.RGBWW,
+    ColorMode.XY,
+}
+
+# A virtual room holding every light or scene with the panel label, whichever
+# real room it is in. It lets a panel reach lights across rooms on one screen.
+FAVOURITES_ID = "__favourites__"
+
+ACTION_TOGGLE = "toggle"
+ACTION_SET_BRIGHTNESS = "set_brightness"
+ACTION_SET_COLOR_TEMP = "set_color_temp"
+ACTION_SET_COLOR = "set_color"
+ACTION_SCENE = "scene"
+ACTION_ALL_OFF = "all_off"
+
+
+@dataclass(slots=True)
+class Room:
+    """An area with lights, as offered to panels."""
+
+    area_id: str
+    name: str
+    lights: list[str] = field(default_factory=list)
+    scenes: list[str] = field(default_factory=list)
+
+    @property
+    def key(self) -> str:
+        """Return the opaque key panels use for this room."""
+        return opaque_key(f"area:{self.area_id}")
+
+    @property
+    def kind(self) -> str:
+        """Return "favourites" for the virtual room, otherwise "room"."""
+        return "favourites" if self.area_id == FAVOURITES_ID else "room"
+
+
+def resolve(hass: HomeAssistant, area_id: str | None) -> list[Room]:
+    """Return the rooms a panel offers.
+
+    The panel's own room comes first, then the favourites (lights and scenes
+    with the panel label, from any room), then every other room with lights.
+    """
+    area_reg = ar.async_get(hass)
+    rooms: dict[str, Room] = {}
+    favourites = Room(FAVOURITES_ID, "")
+    for entry in er.async_get(hass).entities.values():
+        if (
+            entry.domain not in (LIGHT_DOMAIN, SCENE_DOMAIN)
+            or entry.disabled_by is not None
+            or entry.hidden_by is not None
+            or entry.entity_category is not None
+        ):
+            continue
+        if PANEL_LABEL in entry.labels:
+            target = (
+                favourites.lights if entry.domain == LIGHT_DOMAIN else favourites.scenes
+            )
+            target.append(entry.entity_id)
+        entity_area_id = entity_area(hass, entry)
+        if (
+            entity_area_id is None
+            or (area := area_reg.async_get_area(entity_area_id)) is None
+        ):
+            continue
+        room = rooms.setdefault(entity_area_id, Room(entity_area_id, area.name))
+        (room.lights if entry.domain == LIGHT_DOMAIN else room.scenes).append(
+            entry.entity_id
+        )
+    ordered = sorted(
+        (room for room in rooms.values() if room.lights),
+        key=lambda room: (room.area_id != area_id, room.name.casefold()),
+    )
+    if favourites.lights:
+        own = 1 if ordered and ordered[0].area_id == area_id else 0
+        ordered.insert(own, favourites)
+    del ordered[MAX_LIGHT_ROOMS:]
+    for room in ordered:
+        room.lights = sorted(room.lights)[:MAX_LIGHTS_PER_ROOM]
+        room.scenes = sorted(room.scenes)[:MAX_SCENES_PER_ROOM]
+    return ordered
+
+
+def build_panel(rooms: list[Room]) -> dict[str, Any]:
+    """Build a panel's lights view model: which rooms it offers, in order."""
+    return {
+        "rooms": [
+            {"key": room.key, "name": room.name, "kind": room.kind} for room in rooms
+        ]
+    }
+
+
+def _build_light(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return {
+            "key": opaque_key(entity_id),
+            "name": state.name if state else entity_id,
+            "available": False,
+        }
+    attrs = state.attributes
+    modes = set(attrs.get(ATTR_SUPPORTED_COLOR_MODES) or [])
+    supports = []
+    if modes - {ColorMode.ONOFF, ColorMode.UNKNOWN}:
+        supports.append("brightness")
+    if ColorMode.COLOR_TEMP in modes:
+        supports.append("color_temp")
+    if modes & COLOR_MODES:
+        supports.append("color")
+    brightness = attrs.get(ATTR_BRIGHTNESS)
+    hs = attrs.get(ATTR_HS_COLOR)
+    return {
+        "key": opaque_key(entity_id),
+        "name": state.name,
+        "available": True,
+        "on": state.state == STATE_ON,
+        "brightness": max(1, round(brightness * 100 / 255)) if brightness else None,
+        "supports": supports,
+        "color_temp": attrs.get(ATTR_COLOR_TEMP_KELVIN),
+        "min_temp": attrs.get(ATTR_MIN_COLOR_TEMP_KELVIN),
+        "max_temp": attrs.get(ATTR_MAX_COLOR_TEMP_KELVIN),
+        "hs": [round(hs[0]), round(hs[1])] if hs else None,
+    }
+
+
+def build_room(hass: HomeAssistant, room: Room) -> dict[str, Any]:
+    """Build the shared state of one room."""
+    scenes = []
+    for entity_id in room.scenes:
+        state = hass.states.get(entity_id)
+        scenes.append(
+            {"key": opaque_key(entity_id), "name": state.name if state else entity_id}
+        )
+    return {
+        "lights": [_build_light(hass, entity_id) for entity_id in room.lights],
+        "scenes": scenes,
+    }
+
+
+def _number(value: Any, low: float, high: float) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise CommandError("invalid_value")
+    if not low <= value <= high:
+        raise CommandError("out_of_range")
+    return value
+
+
+async def async_handle_command(
+    hass: HomeAssistant, rooms: list[Room], command: dict[str, Any]
+) -> None:
+    """Validate a lights intent against the panel's rooms and carry it out."""
+    key = command.get("key")
+    action = command.get("action")
+    value = command.get("value")
+
+    if action == ACTION_ALL_OFF:
+        room = next((room for room in rooms if room.key == key), None)
+        if room is None:
+            raise CommandError("unknown_key")
+        await hass.services.async_call(
+            LIGHT_DOMAIN, SERVICE_TURN_OFF, {ATTR_ENTITY_ID: room.lights}, blocking=True
+        )
+        return
+    if action == ACTION_SCENE:
+        scene = next(
+            (eid for room in rooms for eid in room.scenes if opaque_key(eid) == key),
+            None,
+        )
+        if scene is None:
+            raise CommandError("unknown_key")
+        await hass.services.async_call(
+            SCENE_DOMAIN, SERVICE_TURN_ON, {ATTR_ENTITY_ID: scene}, blocking=True
+        )
+        return
+
+    entity_id = next(
+        (eid for room in rooms for eid in room.lights if opaque_key(eid) == key), None
+    )
+    if entity_id is None:
+        raise CommandError("unknown_key")
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        raise CommandError("unavailable")
+    attrs = state.attributes
+    data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
+    service = SERVICE_TURN_ON
+
+    if action == ACTION_TOGGLE:
+        service = SERVICE_TOGGLE
+    elif action == ACTION_SET_BRIGHTNESS:
+        level = _number(value, 0, 100)
+        if level == 0:
+            service = SERVICE_TURN_OFF
+        else:
+            data[ATTR_BRIGHTNESS_PCT] = level
+    elif action == ACTION_SET_COLOR_TEMP:
+        data[ATTR_COLOR_TEMP_KELVIN] = round(
+            _number(
+                value,
+                attrs.get(ATTR_MIN_COLOR_TEMP_KELVIN) or 1000,
+                attrs.get(ATTR_MAX_COLOR_TEMP_KELVIN) or 10000,
+            )
+        )
+    elif action == ACTION_SET_COLOR:
+        if not isinstance(value, list) or len(value) != 2:
+            raise CommandError("invalid_value")
+        data[ATTR_HS_COLOR] = [_number(value[0], 0, 360), _number(value[1], 0, 100)]
+    else:
+        raise CommandError("unknown_action")
+
+    await hass.services.async_call(LIGHT_DOMAIN, service, data, blocking=True)

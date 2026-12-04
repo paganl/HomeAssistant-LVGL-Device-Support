@@ -22,6 +22,9 @@ jobs:
           ./build/panel_headless --page 1 --out music-en.bmp
           ./build/panel_headless --page 1 --music-view 1 --out music-browse-en.bmp
           ./build/panel_headless --page 1 --music-view 2 --out music-players-en.bmp
+          ./build/panel_headless --page 2 --out lights-en.bmp
+          ./build/panel_headless --page 2 --lights-view 1 --out lights-rooms-en.bmp
+          ./build/panel_headless --page 2 --lights-view 2 --light 1 --out lights-detail-en.bmp
           ./build/panel_headless --idle 1 --out idle-en.bmp
           ./build/panel_headless --idle 1 --lang nl --out idle-nl.bmp
       - uses: actions/upload-artifact@v4

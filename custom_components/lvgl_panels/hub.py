@@ -15,7 +15,11 @@ from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    device_registry as dr,
+    entity_registry as er,
+)
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -31,6 +35,7 @@ from .const import (
     MANUFACTURER,
     MUSIC_LIBRARY_REFRESH_MINUTES,
     PAGE_CLIMATE,
+    PAGE_LIGHTS,
     PAGE_MUSIC,
     PANEL_ID_PATTERN,
     SIGNAL_PANEL_ADDED,
@@ -41,7 +46,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import Panel
-from .pages import climate, music, weather
+from .pages import climate, lights, music, weather
 from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
@@ -84,6 +89,10 @@ class PanelHub:
         # Shared: one listener for every media player any panel offers.
         self._shared_players: set[str] = set()
         self._player_tracker: CALLBACK_TYPE | None = None
+        # Lights: the rooms each panel offers, and one listener for all of them.
+        self._rooms: dict[str, list[lights.Room]] = {}
+        self._shared_rooms: dict[str, lights.Room] = {}
+        self._light_tracker: CALLBACK_TYPE | None = None
         # Shared: the weather entity every panel shows, and its listener.
         self._weather_entity: str | None = None
         self._weather_tracker: CALLBACK_TYPE | None = None
@@ -106,6 +115,7 @@ class PanelHub:
                 await mqtt.async_subscribe(self.hass, topic, handler)
             )
         for event_type in (
+            ar.EVENT_AREA_REGISTRY_UPDATED,
             dr.EVENT_DEVICE_REGISTRY_UPDATED,
             er.EVENT_ENTITY_REGISTRY_UPDATED,
         ):
@@ -136,6 +146,7 @@ class PanelHub:
         for panel_id in list(self._trackers):
             self._stop_panel(panel_id)
         self._update_shared_players()
+        self._update_shared_rooms()
         if self._weather_tracker is not None:
             self._weather_tracker()
             self._weather_tracker = None
@@ -150,10 +161,12 @@ class PanelHub:
             return
         self._stop_panel(panel_id)
         self._update_shared_players()
+        self._update_shared_rooms()
         for topic in (
             self.topics.config(panel_id),
             self.topics.state(panel_id, PAGE_CLIMATE),
             self.topics.state(panel_id, PAGE_MUSIC),
+            self.topics.state(panel_id, PAGE_LIGHTS),
         ):
             self._published.pop(topic, None)
             await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
@@ -289,6 +302,10 @@ class PanelHub:
             await music.async_handle_command(
                 self.hass, self._players.get(panel_id, []), self.library, command
             )
+        elif page == PAGE_LIGHTS:
+            await lights.async_handle_command(
+                self.hass, self._rooms.get(panel_id, []), command
+            )
         else:
             raise CommandError("unknown_page")
 
@@ -353,9 +370,55 @@ class PanelHub:
             )
         self._players[panel_id] = players
         self._update_shared_players()
+        self._rooms[panel_id] = (
+            lights.resolve(self.hass, area_id)
+            if supported and PAGE_LIGHTS in panel.pages
+            else []
+        )
+        self._update_shared_rooms()
 
         self._schedule(f"climate:{panel_id}", lambda: self._publish_climate(panel_id))
         self._schedule(f"music:{panel_id}", lambda: self._publish_music(panel_id))
+        self._schedule(f"lights:{panel_id}", lambda: self._publish_lights(panel_id))
+
+    @callback
+    def _update_shared_rooms(self) -> None:
+        """Track the lights of every room offered to panels; clear dropped rooms."""
+        wanted = {
+            room.area_id: room
+            for panel_id, rooms in self._rooms.items()
+            if panel_id in self.panels
+            for room in rooms
+        }
+        for area_id in self._shared_rooms.keys() - wanted.keys():
+            key = self._shared_rooms[area_id].key
+            self._schedule(
+                f"clear-room:{area_id}",
+                lambda aid=area_id, k=key: self._clear_room(aid, k),
+            )
+        if self._light_tracker is not None:
+            self._light_tracker()
+            self._light_tracker = None
+        self._shared_rooms = wanted
+        room_of = {
+            entity_id: area_id
+            for area_id, room in wanted.items()
+            for entity_id in room.lights
+        }
+
+        @callback
+        def light_changed(event: Event[Any]) -> None:
+            area_id = room_of[event.data["entity_id"]]
+            self._schedule(f"room:{area_id}", lambda: self._publish_room(area_id))
+
+        if room_of:
+            self._light_tracker = async_track_state_change_event(
+                self.hass, sorted(room_of), light_changed
+            )
+        for area_id in wanted:
+            self._schedule(
+                f"room:{area_id}", lambda aid=area_id: self._publish_room(aid)
+            )
 
     @callback
     def _update_shared_players(self) -> None:
@@ -407,11 +470,12 @@ class PanelHub:
         """Stop tracking and pending publishes for a panel."""
         if tracker := self._trackers.pop(panel_id, None):
             tracker()
-        for job in (f"climate:{panel_id}", f"music:{panel_id}"):
+        for job in (f"climate:{panel_id}", f"music:{panel_id}", f"lights:{panel_id}"):
             if pending := self._pending.pop(job, None):
                 pending()
         self._zones.pop(panel_id, None)
         self._players.pop(panel_id, None)
+        self._rooms.pop(panel_id, None)
 
     # ---- Publishing -----------------------------------------------------
 
@@ -454,6 +518,32 @@ class PanelHub:
             self.topics.state(panel_id, PAGE_MUSIC),
             music.build_panel(self.hass, self._players.get(panel_id, [])),
         )
+
+    async def _publish_lights(self, panel_id: str) -> None:
+        """Publish the rooms a panel offers."""
+        panel = self.panels.get(panel_id)
+        if panel is None or PAGE_LIGHTS not in panel.pages:
+            return
+        await self._publish_if_changed(
+            self.topics.state(panel_id, PAGE_LIGHTS),
+            lights.build_panel(self._rooms.get(panel_id, [])),
+        )
+
+    async def _publish_room(self, area_id: str) -> None:
+        """Publish the shared state of one room's lights."""
+        if (room := self._shared_rooms.get(area_id)) is None:
+            return
+        await self._publish_if_changed(
+            self.topics.shared_room(room.key), lights.build_room(self.hass, room)
+        )
+
+    async def _clear_room(self, area_id: str, room_key: str) -> None:
+        """Clear the retained state of a room no panel offers any more."""
+        if area_id in self._shared_rooms:
+            return
+        topic = self.topics.shared_room(room_key)
+        if self._published.pop(topic, None) is not None:
+            await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
 
     async def _publish_player(self, entity_id: str) -> None:
         """Publish the shared state of one media player."""
