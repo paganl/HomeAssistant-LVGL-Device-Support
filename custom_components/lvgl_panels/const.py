@@ -26,3 +26,12 @@ SIGNAL_PANEL_ADDED: Final = f"{DOMAIN}_panel_added"
 SIGNAL_PANEL_UPDATED: Final = f"{DOMAIN}_panel_updated_{{}}"
 
 MANUFACTURER: Final = "LVGL Panels"
+
+# Label that marks entities to show on panels outside their own area.
+PANEL_LABEL: Final = "lvgl_panel"
+
+# Changes within this window are merged into one publish.
+COALESCE_SECONDS: Final = 0.2
+
+PAGE_CLIMATE: Final = "climate"
+MAX_CLIMATE_ZONES: Final = 4
