@@ -1,0 +1,34 @@
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: The integration does not register service actions.
+  appropriate-polling:
+    status: exempt
+    comment: The integration is push-only over MQTT and never polls.
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency:
+    status: exempt
+    comment: The integration has no external Python dependencies.
+  docs-actions:
+    status: exempt
+    comment: The integration does not provide service actions.
+  docs-triggers:
+    status: exempt
+    comment: The integration does not provide triggers.
+  docs-conditions:
+    status: exempt
+    comment: The integration does not provide conditions.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done

@@ -1,0 +1,14 @@
+{
+  "domain": "lvgl_panels",
+  "name": "LVGL Panels",
+  "codeowners": ["@paganl"],
+  "config_flow": true,
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/paganl/HomeAssistant-LVGL-Device-Support",
+  "integration_type": "hub",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/paganl/HomeAssistant-LVGL-Device-Support/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "0.1.0"
+}
