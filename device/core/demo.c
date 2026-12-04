@@ -50,6 +50,18 @@ void panel_demo_load(const char *language)
              "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false}",
              (long)time(NULL));
     panel_inject_shared("media/p1/state", player);
+    long hour = (long)time(NULL) / 3600 * 3600;
+    char weather[512];
+    snprintf(weather, sizeof(weather),
+             "{\"available\":true,\"condition\":\"rainy\",\"is_day\":true,\"temp\":11.5,"
+             "\"unit\":\"\xC2\xB0"
+             "C\",\"high\":14,\"low\":6,\"rain_next_hours\":["
+             "{\"at\":%ld,\"mm\":0.3,\"probability\":40},"
+             "{\"at\":%ld,\"mm\":1.8,\"probability\":80},"
+             "{\"at\":%ld,\"mm\":3.2,\"probability\":90},"
+             "{\"at\":%ld,\"mm\":0,\"probability\":10}]}",
+             hour, hour + 3600, hour + 7200, hour + 10800);
+    panel_inject_shared("weather", weather);
     panel_inject_shared("media/p2/state", "{\"available\":true,\"state\":\"idle\",\"volume\":25}");
     panel_inject_shared("media/p3/state", "{\"available\":false}");
     panel_inject_shared(

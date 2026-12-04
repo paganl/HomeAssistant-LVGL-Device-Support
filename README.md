@@ -15,9 +15,10 @@ Early development. This release contains the foundation of the hub:
 | Hub: config flow, panel registration, availability, retained config | Working, tested |
 | Hub: climate page (view model and commands) | Working, tested |
 | Hub: music page (Music Assistant players, library, commands) | Working, tested against a stand-in for Music Assistant |
+| Hub: weather (conditions and four-hour rain forecast) | Working, tested against a stand-in forecast |
 | Hub: lights, energy, EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate and music pages, English and Dutch | Working in the simulator |
+| Device app: shared core, climate and music pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -107,6 +108,24 @@ Intents use `"page":"music"` and the player's key:
 | `refresh_library` | none |
 
 Not built yet: album art, filtering playlists by provider, and search.
+
+## Weather and idle screen
+
+Every panel shows the weather in its status bar and on its idle screen, a clock plus weather that appears after two minutes without touch.
+
+![Idle screen](docs/images/idle-en.png)
+
+The hub publishes one retained message on `<base>/shared/weather`:
+
+```json
+{"available":true,"condition":"rainy","is_day":true,"temp":11.5,"unit":"°C",
+  "high":14,"low":6,"rain_next_hours":[{"at":1796403600,"mm":0.3,"probability":40}]}
+```
+
+- **Which weather entity:** a weather entity with the `LVGL panel` label is used; without one, the hub takes the first weather entity alphabetically.
+- **Rain bars:** the next four hours come from the entity's hourly forecast. If the integration has no hourly forecast, the bars are left out.
+- **High and low:** from the daily forecast, when the integration has one.
+- **Updates:** when the weather entity changes, at sunrise and sunset, and every 30 minutes.
 
 ## Device app and simulator
 

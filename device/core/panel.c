@@ -50,6 +50,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/media/#", shared_prefix);
     transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/weather", shared_prefix);
+    transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
 
@@ -96,6 +98,7 @@ static void handle_config(const cJSON *config)
     const cJSON *language = cJSON_GetObjectItemCaseSensitive(config, "language");
     i18n_set_language(cJSON_IsString(language) ? language->valuestring : NULL);
     ui_set_pages(cJSON_GetObjectItemCaseSensitive(config, "pages"));
+    weather_refresh();
     ui_set_connected(true);
     snprintf(config_rev, sizeof(config_rev), "%s", cJSON_IsString(rev) ? rev->valuestring : "");
     if (climate_cache != NULL) {
@@ -105,6 +108,14 @@ static void handle_config(const cJSON *config)
 
 static void handle_shared(const char *suffix, const char *payload, size_t len)
 {
+    if (strcmp(suffix, "weather") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            weather_set(model);
+            cJSON_Delete(model);
+        }
+        return;
+    }
     /* media/library, or media/<player key>/state */
     if (strncmp(suffix, "media/", 6) != 0) {
         return;

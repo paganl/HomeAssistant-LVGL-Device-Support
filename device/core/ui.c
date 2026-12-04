@@ -91,6 +91,9 @@ void ui_init(int width, int height)
     lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_20, 0);
     lv_obj_align(clock_label, LV_ALIGN_LEFT_MID, 0, 0);
 
+    weather_status_create(status_bar);
+    weather_idle_create(width, height);
+
     link_label = lv_label_create(status_bar);
     lv_obj_set_style_text_font(link_label, &lv_font_montserrat_14, 0);
     lv_obj_align(link_label, LV_ALIGN_RIGHT_MID, 0, 0);
