@@ -46,6 +46,11 @@ class Topics:
         """Retained topic for the music library, shared by all panels."""
         return f"{self.base}/shared/media/library"
 
+    @property
+    def shared_weather(self) -> str:
+        """Retained topic for the weather, shared by all panels."""
+        return f"{self.base}/shared/weather"
+
     def ack(self, panel_id: str) -> str:
         """Command result topic for a panel."""
         return f"{self.base}/panel/{panel_id}/ack"

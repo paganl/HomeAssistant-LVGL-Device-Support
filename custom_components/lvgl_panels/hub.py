@@ -41,7 +41,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import Panel
-from .pages import climate, music
+from .pages import climate, music, weather
 from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
@@ -84,6 +84,9 @@ class PanelHub:
         # Shared: one listener for every media player any panel offers.
         self._shared_players: set[str] = set()
         self._player_tracker: CALLBACK_TYPE | None = None
+        # Shared: the weather entity every panel shows, and its listener.
+        self._weather_entity: str | None = None
+        self._weather_tracker: CALLBACK_TYPE | None = None
         # Coalescing and change detection, keyed by job name and by topic.
         self._pending: dict[str, CALLBACK_TYPE] = {}
         self._published: dict[str, str] = {}
@@ -116,8 +119,14 @@ class PanelHub:
                 timedelta(minutes=MUSIC_LIBRARY_REFRESH_MINUTES),
             )
         )
+        self._unsubscribers.append(
+            async_track_time_interval(
+                self.hass, self._handle_weather_interval, weather.REFRESH_INTERVAL
+            )
+        )
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
+        self._refresh_weather()
         self._schedule("library", self._publish_library)
 
     async def async_stop(self) -> None:
@@ -127,6 +136,9 @@ class PanelHub:
         for panel_id in list(self._trackers):
             self._stop_panel(panel_id)
         self._update_shared_players()
+        if self._weather_tracker is not None:
+            self._weather_tracker()
+            self._weather_tracker = None
         for cancel in self._pending.values():
             cancel()
         self._pending.clear()
@@ -228,6 +240,7 @@ class PanelHub:
                 retain=True,
             )
         self._refresh_panel(panel_id)
+        self._schedule("weather", self._publish_weather)
 
     async def _handle_command(self, msg: mqtt.ReceiveMessage) -> None:
         """Validate an intent from a panel, carry it out and acknowledge it."""
@@ -286,6 +299,26 @@ class PanelHub:
         """Re-resolve every panel when areas, labels or entities change."""
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
+        self._refresh_weather()
+
+    @callback
+    def _refresh_weather(self) -> None:
+        """Resolve the weather entity, track it and publish the weather."""
+        entity_id = weather.resolve(self.hass)
+        if entity_id != self._weather_entity or self._weather_tracker is None:
+            if self._weather_tracker is not None:
+                self._weather_tracker()
+            self._weather_entity = entity_id
+
+            @callback
+            def weather_changed(event: Event[Any]) -> None:
+                self._schedule("weather", self._publish_weather)
+
+            tracked = [weather.SUN_ENTITY] + ([entity_id] if entity_id else [])
+            self._weather_tracker = async_track_state_change_event(
+                self.hass, tracked, weather_changed
+            )
+        self._schedule("weather", self._publish_weather)
 
     @callback
     def _refresh_panel(self, panel_id: str) -> None:
@@ -449,6 +482,19 @@ class PanelHub:
             return
         await self._publish_if_changed(
             self.topics.shared_library, await self.library.async_refresh()
+        )
+
+    async def _handle_weather_interval(self, _now: Any) -> None:
+        """Refresh the forecast periodically."""
+        await self._publish_weather()
+
+    async def _publish_weather(self) -> None:
+        """Publish the weather for all panels."""
+        if not self.panels:
+            return
+        await self._publish_if_changed(
+            self.topics.shared_weather,
+            await weather.async_build(self.hass, self._weather_entity),
         )
 
     # ---- Registry and storage -------------------------------------------
