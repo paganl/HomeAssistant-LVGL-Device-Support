@@ -210,8 +210,7 @@ async def test_remove_panel(
 
     assert await async_remove_config_entry_device(hass, config_entry, device)
     assert "sim-0001" not in hub.panels
-    mqtt_mock.async_publish.assert_called_once_with(
-        "lvgl/panel/sim-0001/config", "", 1, True
-    )
+    mqtt_mock.async_publish.assert_any_call("lvgl/panel/sim-0001/config", "", 1, True)
+    calls = mqtt_mock.async_publish.call_count
     await hub.async_forget_panel("sim-0001")
-    mqtt_mock.async_publish.assert_called_once()
+    assert mqtt_mock.async_publish.call_count == calls

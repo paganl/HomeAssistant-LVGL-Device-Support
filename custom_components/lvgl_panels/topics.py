@@ -28,6 +28,19 @@ class Topics:
         """Subscription filter for panel availability."""
         return f"{self.base}/panel/+/status"
 
+    @property
+    def cmd_filter(self) -> str:
+        """Subscription filter for panel commands."""
+        return f"{self.base}/panel/+/cmd"
+
+    def state(self, panel_id: str, page: str) -> str:
+        """Retained view-model topic for one page of a panel."""
+        return f"{self.base}/panel/{panel_id}/state/{page}"
+
+    def ack(self, panel_id: str) -> str:
+        """Command result topic for a panel."""
+        return f"{self.base}/panel/{panel_id}/ack"
+
     def config(self, panel_id: str) -> str:
         """Retained config topic for a panel."""
         return f"{self.base}/panel/{panel_id}/config"
