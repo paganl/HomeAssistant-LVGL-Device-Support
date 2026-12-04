@@ -102,6 +102,17 @@ void panel_demo_load(const char *language)
         "\"turns_today\":122,\"turns_target\":650,\"turns_cw\":72,\"turns_ccw\":50,"
         "\"cycle_turns\":22,\"cycle_target\":25,\"next_cycle\":0.0,\"interval\":14.0}");
 
+    char car[384];
+    snprintf(car, sizeof(car),
+             "{\"available\":true,\"soc_pct\":64,\"range\":212,\"range_unit\":\"km\","
+             "\"status\":\"Charging\",\"plugged\":true,\"charging\":true,\"power_w\":7200,"
+             "\"limit_pct\":80,\"finish_at\":%ld,\"finish_min\":null,\"can_start\":true,"
+             "\"can_stop\":true}",
+             (long)time(NULL) / 3600 * 3600 + 3 * 3600 + 1800);
+    panel_inject_shared("ev/state", car);
+    panel_inject("state/display",
+                 "{\"night\":false,\"brightness\":100,\"idle_after_s\":120,\"sleep_after_s\":0}");
+
     long hour = (long)time(NULL) / 3600 * 3600;
     char weather[640];
     snprintf(weather, sizeof(weather),

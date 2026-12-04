@@ -6,6 +6,7 @@
 #include <time.h>
 
 #include "i18n.h"
+#include "panel.h"
 #include "ui.h"
 
 #define RAIN_HOURS 4
@@ -38,6 +39,11 @@ static lv_obj_t *idle_clock;
 static lv_obj_t *idle_date;
 static lv_obj_t *idle_weather;
 static int idle_seconds = DEFAULT_IDLE_SECONDS;
+static int sleep_seconds;
+static lv_obj_t *sleep_screen;
+static lv_obj_t *dimmer;
+static void (*backlight_handler)(int percent);
+static int brightness = 100;
 static int screen_width, screen_height;
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
@@ -207,16 +213,51 @@ static void idle_clicked(lv_event_t *event)
     ui_show_idle(false);
 }
 
+static void apply_brightness(void)
+{
+    bool asleep = sleep_screen != NULL && !lv_obj_is_hidden(sleep_screen);
+    if (backlight_handler != NULL) {
+        backlight_handler(asleep ? 0 : brightness);
+    } else if (dimmer != NULL) {
+        /* No real backlight: darken the picture instead. */
+        lv_obj_set_style_bg_opa(dimmer, (lv_opa_t)((100 - brightness) * 220 / 100), 0);
+    }
+}
+
+static void set_asleep(bool asleep)
+{
+    lv_obj_set_hidden(sleep_screen, !asleep);
+    apply_brightness();
+}
+
+static void sleep_clicked(lv_event_t *event)
+{
+    /* The first touch only wakes the screen. */
+    LV_UNUSED(event);
+    set_asleep(false);
+    ui_show_idle(false);
+}
+
 static void idle_tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
     static int seconds_shown;
+    uint32_t inactive = lv_display_get_inactive_time(NULL);
+    if (!lv_obj_is_hidden(sleep_screen)) {
+        return;
+    }
     if (lv_obj_is_hidden(idle_screen)) {
         seconds_shown = 0;
-        if (idle_seconds > 0 &&
-            lv_display_get_inactive_time(NULL) > (uint32_t)idle_seconds * 1000) {
+        if (idle_seconds > 0 && inactive > (uint32_t)idle_seconds * 1000) {
             ui_show_idle(true);
+        } else if (idle_seconds == 0 && sleep_seconds > 0 &&
+                   inactive > (uint32_t)sleep_seconds * 1000) {
+            set_asleep(true);
         }
+        return;
+    }
+    if (sleep_seconds > 0 && seconds_shown >= sleep_seconds) {
+        set_asleep(true);
         return;
     }
     update_idle_clock();
@@ -257,7 +298,37 @@ void weather_idle_create(int width, int height)
     lv_obj_set_style_bg_opa(idle_weather, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_all(idle_weather, 24, 0);
 
+    /* Above everything: the dimmer, then the black screen used for sleep. */
+    dimmer = plain(lv_layer_sys(), width, height);
+    lv_obj_set_clickable(dimmer, false);
+    lv_obj_set_style_bg_color(dimmer, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(dimmer, LV_OPA_TRANSP, 0);
+    sleep_screen = plain(lv_layer_sys(), width, height);
+    lv_obj_set_style_bg_color(sleep_screen, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(sleep_screen, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(sleep_screen, true);
+    lv_obj_add_event_cb(sleep_screen, sleep_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_hidden(sleep_screen, true);
+    apply_brightness();
+
     lv_timer_create(idle_tick, 1000, NULL);
+}
+
+void ui_set_sleep_timeout(int seconds)
+{
+    sleep_seconds = seconds;
+}
+
+void ui_set_brightness(int percent)
+{
+    brightness = percent < 1 ? 1 : percent > 100 ? 100 : percent;
+    apply_brightness();
+}
+
+void panel_set_backlight_handler(void (*handler)(int percent))
+{
+    backlight_handler = handler;
+    apply_brightness();
 }
 
 void ui_show_idle(bool show)

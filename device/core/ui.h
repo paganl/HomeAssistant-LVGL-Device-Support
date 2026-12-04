@@ -37,6 +37,12 @@ void ui_show_page(int index);
 void ui_show_idle(bool show);
 void ui_set_idle_timeout(int seconds);
 
+/* Display behaviour sent by the hub for this panel. The screen turns off
+ * after sleep_seconds on the idle screen (0 never); a touch wakes it.
+ * Brightness is 1 to 100. */
+void ui_set_sleep_timeout(int seconds);
+void ui_set_brightness(int percent);
+
 /* Weather: status bar widget, idle screen and the icons. */
 void weather_status_create(lv_obj_t *status_bar);
 void weather_idle_create(int width, int height);
@@ -54,6 +60,10 @@ void page_energy_create(lv_obj_t *tile);
 void page_energy_destroy(void);
 void page_energy_set_today(const cJSON *model);
 void page_energy_set_live(const cJSON *model);
+
+void page_car_create(lv_obj_t *tile);
+void page_car_destroy(void);
+void page_car_set(const cJSON *model);
 
 void page_winder_create(lv_obj_t *tile);
 void page_winder_destroy(void);

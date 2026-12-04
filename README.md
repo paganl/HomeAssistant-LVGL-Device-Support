@@ -19,10 +19,11 @@ Early development. This release contains the foundation of the hub:
 | Hub: lights page (rooms, favourites, colour, scenes) | Working, tested |
 | Hub: energy page (from the Energy dashboard) | Working, tested against stand-in statistics |
 | Hub: watch winder page | Working, tested |
-| Hub: settings for entities (global, per panel, watch winder) | Working, tested |
-| Hub: EV page | Not started |
+| Hub: settings for entities (global on the integration, per panel on each panel) | Working, tested |
+| Hub: car page | Working, tested |
+| Hub: per-panel display settings (timeout, sleep, brightness) | Working, tested |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate, music, lights, energy and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
+| Device app: shared core, climate, music, lights, energy, car and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -55,17 +56,35 @@ Only one hub can be set up. Setup fails with a clear message if the MQTT integra
 
 ## Settings
 
-Open **Settings > Devices & services > LVGL Panels > Configure**. Every field is optional: an empty field keeps the automatic choice, a filled one replaces it.
+There are two places for settings, and they do different jobs.
 
-| Menu | What you set | If left empty |
+### Global entries: the integration's Configure button
+
+**Settings > Devices & services > LVGL Panels > Configure** holds entries that are the same for every panel:
+
+| Menu | What you choose | If left empty |
 | --- | --- | --- |
-| **Global entries** | The weather entity for every panel | A weather entity with the `LVGL panel` label, else the first one |
+| **Weather** | The weather entity | A weather entity with the `LVGL panel` label, else the first one |
+| **Energy** | Sensors for grid, solar and battery energy, and live power | Home Assistant's Energy dashboard is used |
+| **Car** | One entity for each value on the car page, plus start and stop charging | The page asks you to choose them |
 | **Watch winder** | One entity for each value on the watch winder page, plus start and stop | The page asks you to choose them |
-| **One panel** | For the chosen panel: thermostats, music players, rooms on the lights page, favourite lights and scenes | Chosen from the panel's area and the `LVGL panel` label |
 
-The panel list in **One panel** holds every panel that has announced itself. Saving restarts the hub and republishes everything.
+### Panel entries: each panel's own Configure button
 
-Energy needs no settings here: it follows Home Assistant's own Energy dashboard.
+Every panel that connects appears in the list under the integration, with its own **Configure** button. There you set, for that panel alone:
+
+| Setting | Meaning | Default |
+| --- | --- | --- |
+| Thermostats | The zones on the climate page, in order | From the panel's area and the label |
+| Music players | The players on the music page, in order | Every Music Assistant player |
+| Rooms on the lights page | The rooms offered, in order | Every room with lights, own room first |
+| Favourite lights and scenes | Shown together as a Favourites room | Lights and scenes with the label |
+| Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up | 120 |
+| Sleep timer | Seconds on the clock and weather screen before the screen turns off; 0 never | 0 |
+| Brightness by day | Used while the sun is up | 80% |
+| Brightness at night | Used while the sun is down | 20% |
+
+Saving restarts the hub and republishes everything. Deleting a panel from the list forgets it and clears its topics; it reappears if it connects again.
 
 ## How panels appear
 
@@ -156,11 +175,29 @@ Intents use `"page":"lights"`:
 | `scene` | scene | none |
 | `all_off` | room | none |
 
+## Car page
+
+![Car page](docs/images/car-en.png)
+
+The page shows the battery level with the charge limit marked, range, status, charging power and when charging finishes, with start and stop. Choose the entity behind each value under the integration's **Configure > Car**. If only a start entity is chosen and it is a switch, stop turns that switch off.
+
+One retained message on `<base>/shared/ev/state` carries `soc_pct`, `range`, `range_unit`, `status`, `plugged`, `charging`, `power_w`, `limit_pct`, `finish_at` (a timestamp) or `finish_min` (minutes left), `can_start` and `can_stop`. Intents use `"page":"ev"` with the action `start` or `stop`.
+
+## Display behaviour
+
+Each panel's screen timeout, sleep timer and brightness are published on `<base>/panel/<id>/state/display`:
+
+```json
+{"night":false,"brightness":80,"idle_after_s":120,"sleep_after_s":0}
+```
+
+Brightness switches between the day and night values at sunrise and sunset. The first touch on a sleeping screen only wakes it. The simulator has no backlight, so it darkens the picture instead.
+
 ## Watch winder page
 
 ![Watch winder page](docs/images/winder-en.png)
 
-The page shows today's turns against the daily target, clockwise and counter-clockwise counts, the current cycle, the next cycle and interval, the schedule, and start and stop. Choose the entity behind each value under **Configure > Watch winder**; a value with no entity is shown as `--`, and the start and stop buttons only appear if an entity is chosen for them.
+The page shows today's turns against the daily target, clockwise and counter-clockwise counts, the current cycle, the next cycle and interval, the schedule, and start and stop. Choose the entity behind each value under the integration's **Configure > Watch winder**; a value with no entity is shown as `--`, and the start and stop buttons only appear if an entity is chosen for them.
 
 One retained message on `<base>/shared/winder/state` carries `status`, `running`, `turns_today`, `turns_target`, `turns_cw`, `turns_ccw`, `cycle_turns`, `cycle_target`, `next_cycle`, `interval`, `schedule_start`, `schedule_end`, `can_start` and `can_stop`. Intents use `"page":"winder"` with the action `start` or `stop`; a button entity is pressed, anything else is turned on.
 
@@ -170,7 +207,7 @@ The energy page follows the layout of Home Assistant's energy distribution card 
 
 ![Energy page](docs/images/energy-en.png)
 
-- **Sources:** the grid, solar and battery entries of the Energy dashboard. Solar and battery only appear if they are configured there.
+- **Sources:** the grid, solar and battery entries of the Energy dashboard, or the sensors chosen under the integration's **Configure > Energy**. Solar and battery only appear if they are configured.
 - **Today:** totals since midnight from Home Assistant's long-term statistics, refreshed every 5 minutes on `<base>/shared/energy/today`.
 - **Now:** live power on `<base>/shared/energy/live`, at most once every 5 seconds. It needs power sensors in the Energy dashboard's configuration; without them the "Now" list is left out.
 - **Lines:** a dot travels along each line that is carrying power now. Without live power, the lines used at any point today are marked.

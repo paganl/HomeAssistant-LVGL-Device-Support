@@ -40,6 +40,10 @@ const char *panel_status_topic(void);
 #define PANEL_STATUS_ONLINE "online"
 #define PANEL_STATUS_OFFLINE "offline"
 
+/* Give the core a way to set the real backlight, 0 to 100. Without one the
+ * core dims the picture instead, which is what the simulator shows. */
+void panel_set_backlight_handler(void (*handler)(int percent));
+
 /* Send an intent to the hub. value_json is a JSON fragment such as "21.5" or
  * "\"heat\"". */
 void panel_send_command(const char *page, const char *action, const char *key,
