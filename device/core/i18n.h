@@ -39,6 +39,16 @@ typedef enum {
     STR_SATURATION,
     STR_ON,
     STR_OFF,
+    STR_SOLAR,
+    STR_GRID,
+    STR_HOME,
+    STR_BATTERY,
+    STR_NOW,
+    STR_TODAY,
+    STR_USED,
+    STR_IMPORTED,
+    STR_EXPORTED,
+    STR_NO_ENERGY,
     STR_COUNT
 } str_id_t;
 

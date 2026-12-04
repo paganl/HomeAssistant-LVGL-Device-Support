@@ -54,6 +54,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/lights/#", shared_prefix);
     transport->subscribe(name, 1);
+    snprintf(name, sizeof(name), "%s/energy/#", shared_prefix);
+    transport->subscribe(name, 1);
 
     transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
 
@@ -114,6 +116,18 @@ static void handle_shared(const char *suffix, const char *payload, size_t len)
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {
             weather_set(model);
+            cJSON_Delete(model);
+        }
+        return;
+    }
+    if (strcmp(suffix, "energy/today") == 0 || strcmp(suffix, "energy/live") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            if (strcmp(suffix, "energy/today") == 0) {
+                page_energy_set_today(model);
+            } else {
+                page_energy_set_live(model);
+            }
             cJSON_Delete(model);
         }
         return;

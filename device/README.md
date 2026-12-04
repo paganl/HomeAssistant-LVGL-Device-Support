@@ -19,12 +19,13 @@ Raspberry Pi and ESP32 platform layers are not written yet.
 - The climate page: the panel's own room with target controls, plus up to three other zones.
 - The music page: choose a player, browse favourites, playlists and radio, and control what is playing. The equaliser is decoration and moves only while music plays.
 - The lights page: one room at a time with a room switcher, scene buttons and all off. Tap toggles a light; press and hold opens brightness, warmth and colour.
+- The energy page: solar, grid, battery and home joined by lines, with today's totals and live power, in the layout of Home Assistant's energy distribution card.
 - Weather: an icon and temperature in the status bar, drawn for each Home Assistant condition with day and night variants.
 - The idle screen: a large clock, the date, the weather and four bars for the chance of rain over the next four hours, with the temperature for each hour. It appears after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages.
 - English and Dutch, chosen by the hub.
 - Registration: last-will status, hello, retained config, and intents with optimistic updates.
 
-Energy, car and watch winder show a placeholder. The music page has no album art yet.
+Car and watch winder show a placeholder. The music page has no album art yet.
 
 ## Simulator on macOS
 
@@ -84,7 +85,7 @@ cmake --build build
 
 `--idle 1` renders the idle screen, and `--condition <name>` overrides the weather condition (for example `--idle 1 --condition snowy`).
 
-`--page` is the page's position (0 climate, 1 music, 2 lights). `--lights-view` opens a view of the lights page: 1 rooms, 2 one light (chosen with `--light <position>`). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players.
+`--page` is the page's position (0 climate, 1 music, 2 lights, 3 energy). `--lights-view` opens a view of the lights page: 1 rooms, 2 one light (chosen with `--light <position>`). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players.
 
 ## Known limits
 
