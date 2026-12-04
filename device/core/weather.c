@@ -9,8 +9,8 @@
 #include "ui.h"
 
 #define RAIN_HOURS 4
-#define RAIN_FULL_MM 4.0 /* a bar is full height at this much rain per hour */
-#define RAIN_BAR_HEIGHT 70
+#define RAIN_FULL_MM 4.0 /* without a probability, a bar is full at this much rain */
+#define RAIN_BAR_HEIGHT 64
 #define DEFAULT_IDLE_SECONDS 120
 
 LV_FONT_DECLARE(font_clock);
@@ -19,6 +19,7 @@ typedef struct {
     double at;
     double mm;
     double probability;
+    double temp;
 } rain_hour_t;
 
 static struct {
@@ -114,18 +115,19 @@ static void update_idle_clock(void)
 
 static void build_rain(lv_obj_t *parent, int width)
 {
-    lv_obj_t *box = plain(parent, width, RAIN_BAR_HEIGHT + 44);
+    lv_obj_t *box = plain(parent, width, RAIN_BAR_HEIGHT + 62);
     lv_obj_align(box, LV_ALIGN_BOTTOM_MID, 0, 0);
     int slot = width / RAIN_HOURS;
     for (int i = 0; i < weather.rain_count; i++) {
         const rain_hour_t *hour = &weather.rain[i];
         int x = i * slot + slot / 2;
-        double fraction = hour->mm / RAIN_FULL_MM;
+        /* Height is the chance of rain; forecasts without one fall back to the amount. */
+        bool has_chance = !isnan(hour->probability);
+        double fraction = has_chance ? hour->probability / 100.0 : hour->mm / RAIN_FULL_MM;
         int height = (int)(RAIN_BAR_HEIGHT * (fraction > 1 ? 1 : fraction));
         if (height < 4) {
             height = 4;
         }
-        /* Track, then the bar: taller means more rain, fainter means less likely. */
         lv_obj_t *track = plain(box, 30, RAIN_BAR_HEIGHT);
         lv_obj_set_style_radius(track, 8, 0);
         lv_obj_set_style_bg_color(track, UI_COLOR_BG, 0);
@@ -134,18 +136,19 @@ static void build_rain(lv_obj_t *parent, int width)
         lv_obj_t *bar = plain(box, 30, height);
         lv_obj_set_style_radius(bar, 8, 0);
         lv_obj_set_style_bg_color(bar, UI_COLOR_COOL, 0);
-        int chance = isnan(hour->probability) ? 100 : (int)hour->probability;
-        lv_obj_set_style_bg_opa(bar, hour->mm > 0 ? (lv_opa_t)(90 + chance * 165 / 100) : LV_OPA_30,
-                                0);
+        lv_obj_set_style_bg_opa(bar, fraction > 0.02 ? LV_OPA_COVER : LV_OPA_30, 0);
         lv_obj_set_pos(bar, x - 15, 20 + RAIN_BAR_HEIGHT - height);
 
-        char text[12];
-        if (hour->mm > 0) {
+        char text[16];
+        if (has_chance) {
+            snprintf(text, sizeof(text), "%.0f%%", hour->probability);
+        } else {
             snprintf(text, sizeof(text), "%.1f", hour->mm);
-            lv_obj_t *amount = label(box, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
-            lv_obj_update_layout(amount);
-            lv_obj_set_pos(amount, x - lv_obj_get_width(amount) / 2, 0);
         }
+        lv_obj_t *amount = label(box, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
+        lv_obj_update_layout(amount);
+        lv_obj_set_pos(amount, x - lv_obj_get_width(amount) / 2, 0);
+
         time_t at = (time_t)hour->at;
         struct tm local;
         localtime_r(&at, &local);
@@ -153,6 +156,13 @@ static void build_rain(lv_obj_t *parent, int width)
         lv_obj_t *when = label(box, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
         lv_obj_update_layout(when);
         lv_obj_set_pos(when, x - lv_obj_get_width(when) / 2, 24 + RAIN_BAR_HEIGHT);
+
+        if (!isnan(hour->temp)) {
+            format_temp(text, sizeof(text), hour->temp);
+            lv_obj_t *temp = label(box, text, &lv_font_montserrat_16, UI_COLOR_TEXT);
+            lv_obj_update_layout(temp);
+            lv_obj_set_pos(temp, x - lv_obj_get_width(temp) / 2, 42 + RAIN_BAR_HEIGHT);
+        }
     }
 }
 
@@ -186,7 +196,7 @@ static void rebuild_idle_weather(void)
     if (weather.rain_count > 0) {
         lv_obj_align(label(idle_weather, tr(STR_RAIN_NEXT_HOURS), &lv_font_montserrat_14,
                            UI_COLOR_MUTED),
-                     LV_ALIGN_BOTTOM_LEFT, 0, -(RAIN_BAR_HEIGHT + 52));
+                     LV_ALIGN_BOTTOM_LEFT, 0, -(RAIN_BAR_HEIGHT + 68));
         build_rain(idle_weather, width);
     }
 }
@@ -299,6 +309,7 @@ void weather_set(const cJSON *model)
             slot->mm = 0;
         }
         slot->probability = number_or_nan(hour, "probability");
+        slot->temp = number_or_nan(hour, "temp");
     }
     weather_refresh();
 }
