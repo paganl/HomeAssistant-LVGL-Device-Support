@@ -31,6 +31,19 @@ void ui_set_state(const char *page, const cJSON *model);
 /* Jump to a page by position (used by the headless renderer). */
 void ui_show_page(int index);
 
+/* Idle screen: a clock plus the weather, shown after a period without touch
+ * and when the weather in the status bar is tapped. 0 seconds disables it. */
+void ui_show_idle(bool show);
+void ui_set_idle_timeout(int seconds);
+
+/* Weather: status bar widget, idle screen and the icons. */
+void weather_status_create(lv_obj_t *status_bar);
+void weather_idle_create(int width, int height);
+void weather_set(const cJSON *model);
+void weather_refresh(void);
+lv_obj_t *weather_icon_create(lv_obj_t *parent, int size, const char *condition, bool is_day,
+                              lv_color_t background);
+
 /* Pages. Each builds itself into a tile and redraws from a view model. */
 void page_climate_create(lv_obj_t *tile);
 void page_climate_update(const cJSON *model);

@@ -13,6 +13,7 @@
 
 #include "lvgl.h"
 #include "panel.h"
+#include "ui.h"
 
 #define RECONNECT_MS 3000
 
@@ -113,6 +114,7 @@ int main(int argc, char **argv)
     lv_sdl_window_set_title(display, "LVGL panel simulator");
     lv_sdl_mouse_create();
     panel_init(&info, &transport);
+    ui_set_idle_timeout(atoi(option(argc, argv, "--idle-seconds", "120")));
 
     if (demo) {
         panel_on_connected();

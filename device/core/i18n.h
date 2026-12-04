@@ -29,6 +29,7 @@ typedef enum {
     STR_NO_PLAYERS,
     STR_NOTHING_HERE,
     STR_CHOOSE_PLAYER,
+    STR_RAIN_NEXT_HOURS,
     STR_COUNT
 } str_id_t;
 
@@ -40,6 +41,10 @@ const char *tr(str_id_t id);
 /* Translate a Home Assistant key such as an HVAC mode ("heat") or action
  * ("heating"). Unknown keys are returned unchanged. */
 const char *tr_key(const char *key);
+
+/* Day of the week (0 = Sunday) and month (0 = January) names. */
+const char *i18n_weekday(int day);
+const char *i18n_month(int month);
 
 /* Languages shipped in this firmware, as a JSON array body: "\"en\",\"nl\"". */
 #define I18N_LANGUAGES_JSON "\"en\",\"nl\""

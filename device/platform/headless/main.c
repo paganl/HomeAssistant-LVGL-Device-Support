@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cJSON.h"
 #include "lvgl.h"
 #include "panel.h"
 #include "ui.h"
@@ -72,8 +73,8 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 
 int main(int argc, char **argv)
 {
-    const char *language = "en", *out = "panel.bmp";
-    int width = 800, height = 480, page = 0, music_view = 0;
+    const char *language = "en", *out = "panel.bmp", *condition = NULL;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -81,6 +82,10 @@ int main(int argc, char **argv)
             out = argv[i + 1];
         } else if (strcmp(argv[i], "--page") == 0) {
             page = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--idle") == 0) {
+            idle = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--condition") == 0) {
+            condition = argv[i + 1];
         } else if (strcmp(argv[i], "--music-view") == 0) {
             music_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--width") == 0) {
@@ -106,6 +111,18 @@ int main(int argc, char **argv)
     panel_on_connected();
     panel_demo_load(language);
     ui_show_page(page);
+    if (condition != NULL) {
+        char sample[160];
+        snprintf(sample, sizeof(sample),
+                 "{\"available\":true,\"condition\":\"%s\",\"is_day\":%s,\"temp\":8}",
+                 condition, idle == 2 ? "false" : "true");
+        cJSON *model = cJSON_Parse(sample);
+        weather_set(model);
+        cJSON_Delete(model);
+    }
+    if (idle != 0) {
+        ui_show_idle(true);
+    }
     if (music_view != 0) {
         page_music_show_view(music_view);
     }

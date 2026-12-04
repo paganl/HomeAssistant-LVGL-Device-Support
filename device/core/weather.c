@@ -1,0 +1,313 @@
+/* Weather in the status bar, and the idle screen (clock plus weather). */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "i18n.h"
+#include "ui.h"
+
+#define RAIN_HOURS 4
+#define RAIN_FULL_MM 4.0 /* a bar is full height at this much rain per hour */
+#define RAIN_BAR_HEIGHT 70
+#define DEFAULT_IDLE_SECONDS 120
+
+LV_FONT_DECLARE(font_clock);
+
+typedef struct {
+    double at;
+    double mm;
+    double probability;
+} rain_hour_t;
+
+static struct {
+    bool available;
+    bool is_day;
+    char condition[24];
+    double temp, high, low;
+    rain_hour_t rain[RAIN_HOURS];
+    int rain_count;
+} weather;
+
+static lv_obj_t *status_box;
+static lv_obj_t *idle_screen;
+static lv_obj_t *idle_content;
+static lv_obj_t *idle_clock;
+static lv_obj_t *idle_date;
+static lv_obj_t *idle_weather;
+static int idle_seconds = DEFAULT_IDLE_SECONDS;
+static int screen_width, screen_height;
+
+static lv_obj_t *label(lv_obj_t *parent, const char *text, const lv_font_t *font,
+                       lv_color_t color)
+{
+    lv_obj_t *obj = lv_label_create(parent);
+    lv_label_set_text(obj, text);
+    lv_obj_set_style_text_font(obj, font, 0);
+    lv_obj_set_style_text_color(obj, color, 0);
+    return obj;
+}
+
+static lv_obj_t *plain(lv_obj_t *parent, int width, int height)
+{
+    lv_obj_t *obj = lv_obj_create(parent);
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_scrollable(obj, false);
+    lv_obj_set_size(obj, width, height);
+    return obj;
+}
+
+static void format_temp(char *dest, size_t size, double value)
+{
+    if (isnan(value)) {
+        snprintf(dest, size, "--");
+    } else {
+        snprintf(dest, size, "%.0f\xC2\xB0", value);
+    }
+}
+
+/* ---- Status bar -------------------------------------------------------- */
+
+static void status_clicked(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    ui_show_idle(true);
+}
+
+static void rebuild_status(void)
+{
+    lv_obj_clean(status_box);
+    if (!weather.available) {
+        return;
+    }
+    lv_obj_t *icon = weather_icon_create(status_box, 30, weather.condition, weather.is_day, UI_COLOR_BG);
+    lv_obj_align(icon, LV_ALIGN_LEFT_MID, 0, 0);
+    char text[16];
+    format_temp(text, sizeof(text), weather.temp);
+    lv_obj_align(label(status_box, text, &lv_font_montserrat_20, UI_COLOR_TEXT), LV_ALIGN_LEFT_MID,
+                 38, 0);
+}
+
+void weather_status_create(lv_obj_t *status_bar)
+{
+    status_box = plain(status_bar, 110, UI_STATUS_BAR_HEIGHT);
+    lv_obj_align(status_box, LV_ALIGN_LEFT_MID, 84, 0);
+    lv_obj_set_clickable(status_box, true);
+    lv_obj_add_event_cb(status_box, status_clicked, LV_EVENT_CLICKED, NULL);
+}
+
+/* ---- Idle screen ------------------------------------------------------- */
+
+static void update_idle_clock(void)
+{
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    char text[48];
+    strftime(text, sizeof(text), "%H:%M", &local);
+    lv_label_set_text(idle_clock, text);
+    snprintf(text, sizeof(text), "%s %d %s", i18n_weekday(local.tm_wday), local.tm_mday,
+             i18n_month(local.tm_mon));
+    lv_label_set_text(idle_date, text);
+}
+
+static void build_rain(lv_obj_t *parent, int width)
+{
+    lv_obj_t *box = plain(parent, width, RAIN_BAR_HEIGHT + 44);
+    lv_obj_align(box, LV_ALIGN_BOTTOM_MID, 0, 0);
+    int slot = width / RAIN_HOURS;
+    for (int i = 0; i < weather.rain_count; i++) {
+        const rain_hour_t *hour = &weather.rain[i];
+        int x = i * slot + slot / 2;
+        double fraction = hour->mm / RAIN_FULL_MM;
+        int height = (int)(RAIN_BAR_HEIGHT * (fraction > 1 ? 1 : fraction));
+        if (height < 4) {
+            height = 4;
+        }
+        /* Track, then the bar: taller means more rain, fainter means less likely. */
+        lv_obj_t *track = plain(box, 30, RAIN_BAR_HEIGHT);
+        lv_obj_set_style_radius(track, 8, 0);
+        lv_obj_set_style_bg_color(track, UI_COLOR_BG, 0);
+        lv_obj_set_style_bg_opa(track, LV_OPA_COVER, 0);
+        lv_obj_set_pos(track, x - 15, 20);
+        lv_obj_t *bar = plain(box, 30, height);
+        lv_obj_set_style_radius(bar, 8, 0);
+        lv_obj_set_style_bg_color(bar, UI_COLOR_COOL, 0);
+        int chance = isnan(hour->probability) ? 100 : (int)hour->probability;
+        lv_obj_set_style_bg_opa(bar, hour->mm > 0 ? (lv_opa_t)(90 + chance * 165 / 100) : LV_OPA_30,
+                                0);
+        lv_obj_set_pos(bar, x - 15, 20 + RAIN_BAR_HEIGHT - height);
+
+        char text[12];
+        if (hour->mm > 0) {
+            snprintf(text, sizeof(text), "%.1f", hour->mm);
+            lv_obj_t *amount = label(box, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
+            lv_obj_update_layout(amount);
+            lv_obj_set_pos(amount, x - lv_obj_get_width(amount) / 2, 0);
+        }
+        time_t at = (time_t)hour->at;
+        struct tm local;
+        localtime_r(&at, &local);
+        strftime(text, sizeof(text), "%H:00", &local);
+        lv_obj_t *when = label(box, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
+        lv_obj_update_layout(when);
+        lv_obj_set_pos(when, x - lv_obj_get_width(when) / 2, 24 + RAIN_BAR_HEIGHT);
+    }
+}
+
+static void rebuild_idle_weather(void)
+{
+    lv_obj_clean(idle_weather);
+    if (!weather.available) {
+        return;
+    }
+    lv_obj_update_layout(idle_weather);
+    int width = lv_obj_get_content_width(idle_weather);
+    lv_obj_align(weather_icon_create(idle_weather, 130, weather.condition, weather.is_day,
+                                     UI_COLOR_CARD),
+                 LV_ALIGN_TOP_LEFT, -8, -14);
+
+    char text[48];
+    format_temp(text, sizeof(text), weather.temp);
+    lv_obj_align(label(idle_weather, text, &lv_font_montserrat_48, UI_COLOR_TEXT),
+                 LV_ALIGN_TOP_RIGHT, 0, 4);
+    lv_obj_align(label(idle_weather, tr_key(weather.condition), &lv_font_montserrat_20,
+                       UI_COLOR_TEXT),
+                 LV_ALIGN_TOP_RIGHT, 0, 64);
+    if (!isnan(weather.high) && !isnan(weather.low)) {
+        char high[12], low[12];
+        format_temp(high, sizeof(high), weather.high);
+        format_temp(low, sizeof(low), weather.low);
+        snprintf(text, sizeof(text), LV_SYMBOL_UP " %s   " LV_SYMBOL_DOWN " %s", high, low);
+        lv_obj_align(label(idle_weather, text, &lv_font_montserrat_16, UI_COLOR_MUTED),
+                     LV_ALIGN_TOP_RIGHT, 0, 94);
+    }
+    if (weather.rain_count > 0) {
+        lv_obj_align(label(idle_weather, tr(STR_RAIN_NEXT_HOURS), &lv_font_montserrat_14,
+                           UI_COLOR_MUTED),
+                     LV_ALIGN_BOTTOM_LEFT, 0, -(RAIN_BAR_HEIGHT + 52));
+        build_rain(idle_weather, width);
+    }
+}
+
+static void idle_clicked(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    ui_show_idle(false);
+}
+
+static void idle_tick(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    static int seconds_shown;
+    if (lv_obj_is_hidden(idle_screen)) {
+        seconds_shown = 0;
+        if (idle_seconds > 0 &&
+            lv_display_get_inactive_time(NULL) > (uint32_t)idle_seconds * 1000) {
+            ui_show_idle(true);
+        }
+        return;
+    }
+    update_idle_clock();
+    /* Move the content a little every minute so nothing burns in. */
+    if (++seconds_shown % 60 == 0) {
+        lv_obj_set_pos(idle_content, rand() % 25 - 12, rand() % 17 - 8);
+    }
+}
+
+void weather_idle_create(int width, int height)
+{
+    screen_width = width;
+    screen_height = height;
+    idle_screen = plain(lv_layer_top(), width, height);
+    lv_obj_set_style_bg_color(idle_screen, UI_COLOR_BG, 0);
+    lv_obj_set_style_bg_opa(idle_screen, LV_OPA_COVER, 0);
+    lv_obj_set_clickable(idle_screen, true);
+    lv_obj_add_event_cb(idle_screen, idle_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_hidden(idle_screen, true);
+
+    idle_content = plain(idle_screen, width, height);
+    lv_obj_set_clickable(idle_content, false);
+
+    int card_width = width * 42 / 100, margin = 32;
+    lv_obj_t *left = plain(idle_content, width - card_width - 3 * margin, height - 2 * margin);
+    lv_obj_set_clickable(left, false);
+    lv_obj_set_pos(left, margin, margin);
+    idle_clock = label(left, "00:00", &font_clock, UI_COLOR_TEXT);
+    lv_obj_align(idle_clock, LV_ALIGN_CENTER, 0, -30);
+    idle_date = label(left, "", &lv_font_montserrat_20, UI_COLOR_MUTED);
+    lv_obj_align(idle_date, LV_ALIGN_CENTER, 0, 50);
+
+    idle_weather = plain(idle_content, card_width, height - 2 * margin);
+    lv_obj_set_clickable(idle_weather, false);
+    lv_obj_set_pos(idle_weather, width - card_width - margin, margin);
+    lv_obj_set_style_radius(idle_weather, 20, 0);
+    lv_obj_set_style_bg_color(idle_weather, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(idle_weather, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(idle_weather, 24, 0);
+
+    lv_timer_create(idle_tick, 1000, NULL);
+}
+
+void ui_show_idle(bool show)
+{
+    if (show) {
+        update_idle_clock();
+        lv_obj_set_pos(idle_content, 0, 0);
+    } else {
+        lv_display_trigger_activity(NULL);
+    }
+    lv_obj_set_hidden(idle_screen, !show);
+}
+
+void ui_set_idle_timeout(int seconds)
+{
+    idle_seconds = seconds;
+}
+
+/* ---- Data -------------------------------------------------------------- */
+
+static double number_or_nan(const cJSON *object, const char *name)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(object, name);
+    return cJSON_IsNumber(item) ? item->valuedouble : NAN;
+}
+
+void weather_set(const cJSON *model)
+{
+    const cJSON *condition = cJSON_GetObjectItemCaseSensitive(model, "condition");
+    weather.available = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "available")) &&
+                        cJSON_IsString(condition);
+    snprintf(weather.condition, sizeof(weather.condition), "%s",
+             cJSON_IsString(condition) ? condition->valuestring : "");
+    weather.is_day = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(model, "is_day"));
+    weather.temp = number_or_nan(model, "temp");
+    weather.high = number_or_nan(model, "high");
+    weather.low = number_or_nan(model, "low");
+    weather.rain_count = 0;
+    const cJSON *hour;
+    cJSON_ArrayForEach(hour, cJSON_GetObjectItemCaseSensitive(model, "rain_next_hours"))
+    {
+        if (weather.rain_count >= RAIN_HOURS) {
+            break;
+        }
+        rain_hour_t *slot = &weather.rain[weather.rain_count++];
+        slot->at = number_or_nan(hour, "at");
+        slot->mm = number_or_nan(hour, "mm");
+        if (isnan(slot->mm)) {
+            slot->mm = 0;
+        }
+        slot->probability = number_or_nan(hour, "probability");
+    }
+    weather_refresh();
+}
+
+/* Redraw with the current data, for example after a language change. */
+void weather_refresh(void)
+{
+    if (status_box != NULL) {
+        rebuild_status();
+        rebuild_idle_weather();
+    }
+}

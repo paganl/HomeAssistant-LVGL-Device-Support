@@ -33,6 +33,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "No music players found",
             [STR_NOTHING_HERE] = "Nothing here yet",
             [STR_CHOOSE_PLAYER] = "Choose a player",
+            [STR_RAIN_NEXT_HOURS] = "Rain, mm per hour",
         },
     [LANG_NL] =
         {
@@ -59,6 +60,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "Geen muziekspelers gevonden",
             [STR_NOTHING_HERE] = "Hier staat nog niets",
             [STR_CHOOSE_PLAYER] = "Kies een speler",
+            [STR_RAIN_NEXT_HOURS] = "Regen, mm per uur",
         },
 };
 
@@ -80,6 +82,21 @@ static const key_text_t KEYS[] = {
     {"idle", {"Idle", "In rust"}},
     {"drying", {"Drying", "Droogt"}},
     {"fan", {"Fan", "Ventilator"}},
+    {"sunny", {"Sunny", "Zonnig"}},
+    {"clear-night", {"Clear", "Helder"}},
+    {"partlycloudy", {"Partly cloudy", "Half bewolkt"}},
+    {"cloudy", {"Cloudy", "Bewolkt"}},
+    {"rainy", {"Rain", "Regen"}},
+    {"pouring", {"Heavy rain", "Zware regen"}},
+    {"lightning", {"Thunderstorm", "Onweer"}},
+    {"lightning-rainy", {"Thunder and rain", "Onweer en regen"}},
+    {"snowy", {"Snow", "Sneeuw"}},
+    {"snowy-rainy", {"Sleet", "Natte sneeuw"}},
+    {"hail", {"Hail", "Hagel"}},
+    {"fog", {"Fog", "Mist"}},
+    {"windy", {"Windy", "Winderig"}},
+    {"windy-variant", {"Windy", "Winderig"}},
+    {"exceptional", {"Severe weather", "Extreem weer"}},
 };
 
 static int current = LANG_EN;
@@ -120,4 +137,26 @@ const char *tr_key(const char *key)
         }
     }
     return key;
+}
+
+static const char *const WEEKDAYS[LANG_COUNT][7] = {
+    {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"},
+    {"zondag", "maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag"},
+};
+
+static const char *const MONTHS[LANG_COUNT][12] = {
+    {"January", "February", "March", "April", "May", "June", "July", "August", "September",
+     "October", "November", "December"},
+    {"januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september",
+     "oktober", "november", "december"},
+};
+
+const char *i18n_weekday(int day)
+{
+    return WEEKDAYS[current][day >= 0 && day < 7 ? day : 0];
+}
+
+const char *i18n_month(int month)
+{
+    return MONTHS[current][month >= 0 && month < 12 ? month : 0];
 }
