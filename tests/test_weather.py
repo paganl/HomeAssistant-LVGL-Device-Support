@@ -66,6 +66,7 @@ def _add_forecasts(hass: HomeAssistant, fail: bool = False) -> list[ServiceCall]
                 "datetime": (hour + timedelta(hours=offset)).isoformat(),
                 "precipitation": amount,
                 "precipitation_probability": chance,
+                "temperature": 10 + offset,
             }
             for offset, amount, chance in (
                 (-1, 9.0, 90),
@@ -126,6 +127,7 @@ async def test_weather_view_model(hass: HomeAssistant, mqtt_mock, config_entry) 
         (0, None),
     ]
     assert rain[1]["at"] - rain[0]["at"] == 3600
+    assert [hour["temp"] for hour in rain] == [10, 11, 12, 13]
     assert "weather." not in json.dumps(weather)
 
 
@@ -177,7 +179,7 @@ async def test_forecast_is_refreshed(
     calls = _add_forecasts(hass)
     await _setup(hass, config_entry)
     count = len(calls)
-    await _tick(hass, seconds=31 * 60)
+    await _tick(hass, seconds=11 * 60)
     assert len(calls) > count
 
 

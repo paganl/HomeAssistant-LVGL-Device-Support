@@ -119,13 +119,13 @@ The hub publishes one retained message on `<base>/shared/weather`:
 
 ```json
 {"available":true,"condition":"rainy","is_day":true,"temp":11.5,"unit":"°C",
-  "high":14,"low":6,"rain_next_hours":[{"at":1796403600,"mm":0.3,"probability":40}]}
+  "high":14,"low":6,"rain_next_hours":[{"at":1796403600,"mm":0.3,"probability":40,"temp":11}]}
 ```
 
 - **Which weather entity:** a weather entity with the `LVGL panel` label is used; without one, the hub takes the first weather entity alphabetically.
-- **Rain bars:** the next four hours come from the entity's hourly forecast. If the integration has no hourly forecast, the bars are left out.
+- **Rain bars:** the next four hours come from the entity's hourly forecast, starting with the current hour. Bar height is the chance of rain, with the forecast temperature under each hour. If the forecast has no chance of rain, the height shows the amount instead. If the integration has no hourly forecast, the bars are left out.
 - **High and low:** from the daily forecast, when the integration has one.
-- **Updates:** when the weather entity changes, at sunrise and sunset, and every 30 minutes.
+- **Updates:** when the weather entity changes, at sunrise and sunset, and every 10 minutes.
 
 ## Device app and simulator
 

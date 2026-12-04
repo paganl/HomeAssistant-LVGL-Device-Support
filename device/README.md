@@ -18,7 +18,7 @@ Raspberry Pi and ESP32 platform layers are not written yet.
 - The climate page: the panel's own room with target controls, plus up to three other zones.
 - The music page: choose a player, browse favourites, playlists and radio, and control what is playing. The equaliser is decoration and moves only while music plays.
 - Weather: an icon and temperature in the status bar, drawn for each Home Assistant condition with day and night variants.
-- The idle screen: a large clock, the date, the weather and four bars for rain over the next four hours. It appears after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages.
+- The idle screen: a large clock, the date, the weather and four bars for the chance of rain over the next four hours, with the temperature for each hour. It appears after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages.
 - English and Dutch, chosen by the hub.
 - Registration: last-will status, hello, retained config, and intents with optimistic updates.
 

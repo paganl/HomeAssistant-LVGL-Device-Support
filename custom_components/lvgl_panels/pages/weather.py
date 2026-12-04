@@ -88,6 +88,7 @@ def _rain_hours(forecast: list[dict[str, Any]], now: datetime) -> list[dict[str,
                 "at": int(when.timestamp()),
                 "mm": item.get("precipitation") or 0,
                 "probability": item.get("precipitation_probability"),
+                "temp": item.get("temperature"),
             }
         )
         if len(hours) == WEATHER_RAIN_HOURS:
@@ -126,4 +127,4 @@ async def async_build(hass: HomeAssistant, entity_id: str | None) -> dict[str, A
     }
 
 
-REFRESH_INTERVAL = timedelta(minutes=30)
+REFRESH_INTERVAL = timedelta(minutes=10)

@@ -296,7 +296,7 @@ The music page works through Home Assistant's [Music Assistant integration](http
 The weather panel is one reusable component: a large condition icon, the temperature, and four vertical bars for rain over the next four hours. With a clock beside it, it is the screen saver.
 
 - **Condition icon:** one illustrated icon per Home Assistant weather condition (sunny, partly cloudy, rainy, snowy, fog and so on), with day and night variants chosen by `is_day`. Icons ship in the firmware; the hub sends only the condition key.
-- **Rain bars:** one bar per hour for the next four hours, with the hour under each. Height shows expected rainfall on a fixed scale, so a short bar always means light rain. Probability can be shown as the bar's opacity.
+- **Rain bars:** one bar per hour for the next four hours, starting with the current hour. Height shows the chance of rain, printed above the bar, with the hour and forecast temperature below. Forecasts without a chance of rain fall back to the amount on a fixed scale.
 - **Data:** the hub requests the hourly forecast from the configured weather entity and publishes the next four hours in `shared/weather`. This needs a weather integration that provides hourly forecasts.
 - **Idle layout:** a large clock and date on one side, the weather panel on the other. The layout shifts position slowly to avoid burn-in.
 - **Elsewhere:** the status bar shows the small icon and temperature; tapping it opens the full weather panel.

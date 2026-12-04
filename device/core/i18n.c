@@ -33,7 +33,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "No music players found",
             [STR_NOTHING_HERE] = "Nothing here yet",
             [STR_CHOOSE_PLAYER] = "Choose a player",
-            [STR_RAIN_NEXT_HOURS] = "Rain, mm per hour",
+            [STR_RAIN_NEXT_HOURS] = "Chance of rain",
         },
     [LANG_NL] =
         {
@@ -60,7 +60,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "Geen muziekspelers gevonden",
             [STR_NOTHING_HERE] = "Hier staat nog niets",
             [STR_CHOOSE_PLAYER] = "Kies een speler",
-            [STR_RAIN_NEXT_HOURS] = "Regen, mm per uur",
+            [STR_RAIN_NEXT_HOURS] = "Kans op regen",
         },
 };
 
