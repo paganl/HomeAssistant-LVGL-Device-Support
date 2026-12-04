@@ -1,0 +1,39 @@
+/* The common frame: status bar, swipeable pages and the waiting screen. */
+#ifndef PANEL_UI_H
+#define PANEL_UI_H
+
+#include <stdbool.h>
+
+#include "cJSON.h"
+#include "lvgl.h"
+
+#define UI_STATUS_BAR_HEIGHT 40
+#define UI_COLOR_BG lv_color_hex(0x10151c)
+#define UI_COLOR_CARD lv_color_hex(0x1c2530)
+#define UI_COLOR_ACCENT lv_color_hex(0x03a9f4)
+#define UI_COLOR_HEAT lv_color_hex(0xff8a3d)
+#define UI_COLOR_COOL lv_color_hex(0x4fc3f7)
+#define UI_COLOR_TEXT lv_color_hex(0xf2f5f8)
+#define UI_COLOR_MUTED lv_color_hex(0x8a97a6)
+
+void ui_init(int width, int height);
+void ui_set_connected(bool connected);
+
+/* Show a full-screen message instead of the pages (NULL returns to pages). */
+void ui_show_message(const char *text);
+
+/* Rebuild the pages from the "pages" array of the hub's config. */
+void ui_set_pages(const cJSON *pages);
+
+/* Deliver a view model to the page that owns it. */
+void ui_set_state(const char *page, const cJSON *model);
+
+/* Jump to a page by position (used by the headless renderer). */
+void ui_show_page(int index);
+
+/* Pages. Each builds itself into a tile and redraws from a view model. */
+void page_climate_create(lv_obj_t *tile);
+void page_climate_update(const cJSON *model);
+void page_climate_destroy(void);
+
+#endif /* PANEL_UI_H */

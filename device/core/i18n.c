@@ -1,0 +1,107 @@
+#include <stdbool.h>
+#include <string.h>
+
+#include "i18n.h"
+
+enum { LANG_EN, LANG_NL, LANG_COUNT };
+
+static const char *const LANG_CODES[LANG_COUNT] = {"en", "nl"};
+
+static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
+    [LANG_EN] =
+        {
+            [STR_WAITING_FOR_HUB] = "Waiting for Home Assistant",
+            [STR_UPDATE_REQUIRED] = "Update required",
+            [STR_OFFLINE] = "Offline",
+            [STR_ONLINE] = "Online",
+            [STR_COMING_SOON] = "Coming soon",
+            [STR_PAGE_CLIMATE] = "Climate",
+            [STR_PAGE_MUSIC] = "Music",
+            [STR_PAGE_LIGHTS] = "Lights",
+            [STR_PAGE_ENERGY] = "Energy",
+            [STR_PAGE_EV] = "Car",
+            [STR_PAGE_WINDER] = "Watch winder",
+            [STR_TARGET] = "Target",
+            [STR_HUMIDITY] = "Humidity",
+            [STR_NO_ZONES] = "No thermostats for this panel",
+            [STR_UNAVAILABLE] = "Unavailable",
+        },
+    [LANG_NL] =
+        {
+            [STR_WAITING_FOR_HUB] = "Wachten op Home Assistant",
+            [STR_UPDATE_REQUIRED] = "Update vereist",
+            [STR_OFFLINE] = "Offline",
+            [STR_ONLINE] = "Online",
+            [STR_COMING_SOON] = "Binnenkort",
+            [STR_PAGE_CLIMATE] = "Klimaat",
+            [STR_PAGE_MUSIC] = "Muziek",
+            [STR_PAGE_LIGHTS] = "Verlichting",
+            [STR_PAGE_ENERGY] = "Energie",
+            [STR_PAGE_EV] = "Auto",
+            [STR_PAGE_WINDER] = "Horlogeopwinder",
+            [STR_TARGET] = "Doel",
+            [STR_HUMIDITY] = "Luchtvochtigheid",
+            [STR_NO_ZONES] = "Geen thermostaten voor dit paneel",
+            [STR_UNAVAILABLE] = "Niet beschikbaar",
+        },
+};
+
+typedef struct {
+    const char *key;
+    const char *text[LANG_COUNT];
+} key_text_t;
+
+static const key_text_t KEYS[] = {
+    {"off", {"Off", "Uit"}},
+    {"heat", {"Heat", "Verwarmen"}},
+    {"cool", {"Cool", "Koelen"}},
+    {"heat_cool", {"Heat/cool", "Verwarmen/koelen"}},
+    {"auto", {"Auto", "Auto"}},
+    {"dry", {"Dry", "Drogen"}},
+    {"fan_only", {"Fan", "Ventilator"}},
+    {"heating", {"Heating", "Verwarmt"}},
+    {"cooling", {"Cooling", "Koelt"}},
+    {"idle", {"Idle", "In rust"}},
+    {"drying", {"Drying", "Droogt"}},
+    {"fan", {"Fan", "Ventilator"}},
+};
+
+static int current = LANG_EN;
+
+bool i18n_set_language(const char *code)
+{
+    if (code != NULL) {
+        for (int i = 0; i < LANG_COUNT; i++) {
+            if (strcmp(code, LANG_CODES[i]) == 0) {
+                current = i;
+                return true;
+            }
+        }
+    }
+    current = LANG_EN;
+    return false;
+}
+
+const char *i18n_language(void)
+{
+    return LANG_CODES[current];
+}
+
+const char *tr(str_id_t id)
+{
+    const char *text = STRINGS[current][id];
+    return text != NULL ? text : STRINGS[LANG_EN][id];
+}
+
+const char *tr_key(const char *key)
+{
+    if (key == NULL) {
+        return "";
+    }
+    for (size_t i = 0; i < sizeof(KEYS) / sizeof(KEYS[0]); i++) {
+        if (strcmp(key, KEYS[i].key) == 0) {
+            return KEYS[i].text[current];
+        }
+    }
+    return key;
+}

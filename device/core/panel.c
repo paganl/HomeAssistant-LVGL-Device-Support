@@ -1,0 +1,153 @@
+/* Contract handling: topics, hello, config and state messages, commands. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "i18n.h"
+#include "panel.h"
+#include "ui.h"
+
+static const panel_info_t *info;
+static const panel_transport_t *transport;
+static char prefix[128];
+static char status_topic[160];
+static char config_rev[16];
+static char *climate_cache;
+static unsigned command_counter;
+
+static void topic(char *dest, size_t size, const char *suffix)
+{
+    snprintf(dest, size, "%s/%s", prefix, suffix);
+}
+
+void panel_init(const panel_info_t *panel_info, const panel_transport_t *panel_transport)
+{
+    info = panel_info;
+    transport = panel_transport;
+    snprintf(prefix, sizeof(prefix), "%s/panel/%s", info->base_topic, info->panel_id);
+    topic(status_topic, sizeof(status_topic), "status");
+    ui_init(info->width, info->height);
+}
+
+const char *panel_status_topic(void)
+{
+    return status_topic;
+}
+
+void panel_on_connected(void)
+{
+    char name[192];
+    char hello[384];
+
+    topic(name, sizeof(name), "config");
+    transport->subscribe(name, 1);
+    topic(name, sizeof(name), "state/#");
+    transport->subscribe(name, 1);
+    topic(name, sizeof(name), "ack");
+    transport->subscribe(name, 1);
+
+    transport->publish(status_topic, PANEL_STATUS_ONLINE, 1, true);
+
+    char rev[24] = "null";
+    if (config_rev[0] != '\0') {
+        snprintf(rev, sizeof(rev), "\"%s\"", config_rev);
+    }
+    snprintf(hello, sizeof(hello),
+             "{\"contract\":%d,\"hw\":\"%s\",\"fw\":\"%s\",\"screen\":[%d,%d],"
+             "\"pages\":[\"climate\",\"music\",\"lights\",\"energy\",\"ev\",\"winder\"],"
+             "\"languages\":[" I18N_LANGUAGES_JSON "],\"config_rev\":%s}",
+             PANEL_CONTRACT_VERSION, info->hardware, info->firmware, info->width, info->height,
+             rev);
+    topic(name, sizeof(name), "hello");
+    transport->publish(name, hello, 1, false);
+    ui_set_connected(true);
+}
+
+void panel_on_disconnected(void)
+{
+    ui_set_connected(false);
+}
+
+static void apply_climate(const char *payload, size_t len)
+{
+    cJSON *model = cJSON_ParseWithLength(payload, len);
+    if (model != NULL) {
+        ui_set_state("climate", model);
+        cJSON_Delete(model);
+    }
+}
+
+static void handle_config(const cJSON *config)
+{
+    if (cJSON_GetObjectItemCaseSensitive(config, "error") != NULL) {
+        config_rev[0] = '\0';
+        ui_show_message(tr(STR_UPDATE_REQUIRED));
+        return;
+    }
+    const cJSON *rev = cJSON_GetObjectItemCaseSensitive(config, "rev");
+    if (cJSON_IsString(rev) && strcmp(rev->valuestring, config_rev) == 0) {
+        return;
+    }
+    const cJSON *language = cJSON_GetObjectItemCaseSensitive(config, "language");
+    i18n_set_language(cJSON_IsString(language) ? language->valuestring : NULL);
+    ui_set_pages(cJSON_GetObjectItemCaseSensitive(config, "pages"));
+    ui_set_connected(true);
+    snprintf(config_rev, sizeof(config_rev), "%s", cJSON_IsString(rev) ? rev->valuestring : "");
+    if (climate_cache != NULL) {
+        apply_climate(climate_cache, strlen(climate_cache));
+    }
+}
+
+void panel_on_message(const char *name, const char *payload, size_t len)
+{
+    size_t prefix_len = strlen(prefix);
+    if (strncmp(name, prefix, prefix_len) != 0 || name[prefix_len] != '/' || len == 0) {
+        return;
+    }
+    const char *suffix = name + prefix_len + 1;
+
+    if (strcmp(suffix, "config") == 0) {
+        cJSON *config = cJSON_ParseWithLength(payload, len);
+        if (config != NULL) {
+            handle_config(config);
+            cJSON_Delete(config);
+        }
+    } else if (strcmp(suffix, "state/climate") == 0) {
+        free(climate_cache);
+        climate_cache = malloc(len + 1);
+        if (climate_cache != NULL) {
+            memcpy(climate_cache, payload, len);
+            climate_cache[len] = '\0';
+        }
+        apply_climate(payload, len);
+    } else if (strcmp(suffix, "ack") == 0) {
+        cJSON *ack = cJSON_ParseWithLength(payload, len);
+        if (ack != NULL && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(ack, "ok")) &&
+            climate_cache != NULL) {
+            /* The hub refused the intent: fall back to the last confirmed state. */
+            apply_climate(climate_cache, strlen(climate_cache));
+        }
+        cJSON_Delete(ack);
+    }
+}
+
+void panel_send_command(const char *page, const char *action, const char *key,
+                        const char *value_json)
+{
+    char name[192];
+    char payload[256];
+    snprintf(payload, sizeof(payload),
+             "{\"id\":\"c%u\",\"page\":\"%s\",\"action\":\"%s\",\"key\":\"%s\",\"value\":%s}",
+             ++command_counter, page, action, key, value_json);
+    topic(name, sizeof(name), "cmd");
+    transport->publish(name, payload, 1, false);
+}
+
+/* Used by the demo data to go through the normal message path. */
+void panel_inject(const char *suffix, const char *payload)
+{
+    char name[192];
+    topic(name, sizeof(name), suffix);
+    panel_on_message(name, payload, strlen(payload));
+}

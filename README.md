@@ -16,7 +16,9 @@ Early development. This release contains the foundation of the hub:
 | Hub: climate page (view model and commands) | Working, tested |
 | Hub: music, lights, energy, EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app and desktop simulator | Not started |
+| Device app: shared core, climate page, English and Dutch | Working in the simulator |
+| Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
+| Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
 ## Prerequisites
 
@@ -80,6 +82,12 @@ A panel changes things by publishing an intent on `<base>/panel/<id>/cmd`:
 ```
 
 Actions are `set_target`, `set_mode` and `set_preset`. The hub checks that the key belongs to one of that panel's zones and that the value is allowed, makes the service call, and replies on `<base>/panel/<id>/ack` with `{"id":"c1","ok":true}` or `{"id":"c1","ok":false,"error":"out_of_range"}`.
+
+## Device app and simulator
+
+The panel app lives in [`device/`](device/README.md). Its simulator opens the panel in an 800 x 480 window on your computer and talks to your broker like real hardware.
+
+![Climate page](docs/images/climate-en.png)
 
 ## Try it without hardware
 

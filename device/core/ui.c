@@ -1,0 +1,214 @@
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+#include "i18n.h"
+#include "ui.h"
+
+#define MAX_PAGES 8
+
+static lv_obj_t *status_bar;
+static lv_obj_t *clock_label;
+static lv_obj_t *link_label;
+static lv_obj_t *tileview;
+static lv_obj_t *dots;
+static lv_obj_t *message_label;
+static int page_count;
+static bool has_climate;
+static int ui_width;
+static int ui_height;
+
+static str_id_t page_title(const char *page)
+{
+    static const struct {
+        const char *name;
+        str_id_t title;
+    } titles[] = {
+        {"climate", STR_PAGE_CLIMATE}, {"music", STR_PAGE_MUSIC},
+        {"lights", STR_PAGE_LIGHTS},   {"energy", STR_PAGE_ENERGY},
+        {"ev", STR_PAGE_EV},           {"winder", STR_PAGE_WINDER},
+    };
+    for (size_t i = 0; i < sizeof(titles) / sizeof(titles[0]); i++) {
+        if (strcmp(page, titles[i].name) == 0) {
+            return titles[i].title;
+        }
+    }
+    return STR_COUNT;
+}
+
+static void update_clock(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    time_t now = time(NULL);
+    struct tm local;
+    localtime_r(&now, &local);
+    char text[8];
+    strftime(text, sizeof(text), "%H:%M", &local);
+    lv_label_set_text(clock_label, text);
+}
+
+static void update_dots(void)
+{
+    if (dots == NULL || tileview == NULL) {
+        return;
+    }
+    lv_obj_t *active = lv_tileview_get_tile_active(tileview);
+    int index = active != NULL ? (int)lv_obj_get_index(active) : 0;
+    for (int i = 0; i < (int)lv_obj_get_child_count(dots); i++) {
+        lv_obj_set_style_bg_opa(lv_obj_get_child(dots, i),
+                                i == index ? LV_OPA_COVER : LV_OPA_30, 0);
+    }
+}
+
+static void tile_changed(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    update_dots();
+}
+
+static void plain(lv_obj_t *obj)
+{
+    lv_obj_remove_style_all(obj);
+    lv_obj_set_scrollable(obj, false);
+}
+
+void ui_init(int width, int height)
+{
+    ui_width = width;
+    ui_height = height;
+    lv_obj_t *screen = lv_screen_active();
+    lv_obj_set_style_bg_color(screen, UI_COLOR_BG, 0);
+    lv_obj_set_style_text_color(screen, UI_COLOR_TEXT, 0);
+    lv_obj_set_scrollable(screen, false);
+
+    status_bar = lv_obj_create(screen);
+    plain(status_bar);
+    lv_obj_set_size(status_bar, width, UI_STATUS_BAR_HEIGHT);
+    lv_obj_set_style_pad_hor(status_bar, 16, 0);
+
+    clock_label = lv_label_create(status_bar);
+    lv_obj_set_style_text_font(clock_label, &lv_font_montserrat_20, 0);
+    lv_obj_align(clock_label, LV_ALIGN_LEFT_MID, 0, 0);
+
+    link_label = lv_label_create(status_bar);
+    lv_obj_set_style_text_font(link_label, &lv_font_montserrat_14, 0);
+    lv_obj_align(link_label, LV_ALIGN_RIGHT_MID, 0, 0);
+
+    message_label = lv_label_create(screen);
+    lv_obj_set_style_text_font(message_label, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(message_label, UI_COLOR_MUTED, 0);
+    lv_obj_center(message_label);
+
+    update_clock(NULL);
+    lv_timer_create(update_clock, 1000, NULL);
+    ui_set_connected(false);
+    ui_show_message(tr(STR_WAITING_FOR_HUB));
+}
+
+void ui_set_connected(bool connected)
+{
+    lv_label_set_text(link_label, tr(connected ? STR_ONLINE : STR_OFFLINE));
+    lv_obj_set_style_text_color(link_label,
+                                connected ? UI_COLOR_MUTED : UI_COLOR_HEAT, 0);
+}
+
+void ui_show_message(const char *text)
+{
+    if (text != NULL) {
+        lv_label_set_text(message_label, text);
+        lv_obj_set_hidden(message_label, false);
+    } else {
+        lv_obj_set_hidden(message_label, true);
+    }
+    if (tileview != NULL) {
+        if (text != NULL) {
+            lv_obj_set_hidden(tileview, true);
+            lv_obj_set_hidden(dots, true);
+        } else {
+            lv_obj_set_hidden(tileview, false);
+            lv_obj_set_hidden(dots, false);
+        }
+    }
+}
+
+static void placeholder_create(lv_obj_t *tile, str_id_t title)
+{
+    lv_obj_t *name = lv_label_create(tile);
+    lv_label_set_text(name, title != STR_COUNT ? tr(title) : "?");
+    lv_obj_set_style_text_font(name, &lv_font_montserrat_28, 0);
+    lv_obj_align(name, LV_ALIGN_CENTER, 0, -20);
+
+    lv_obj_t *soon = lv_label_create(tile);
+    lv_label_set_text(soon, tr(STR_COMING_SOON));
+    lv_obj_set_style_text_color(soon, UI_COLOR_MUTED, 0);
+    lv_obj_align(soon, LV_ALIGN_CENTER, 0, 20);
+}
+
+void ui_set_pages(const cJSON *pages)
+{
+    if (has_climate) {
+        page_climate_destroy();
+        has_climate = false;
+    }
+    if (tileview != NULL) {
+        lv_obj_delete(tileview);
+        lv_obj_delete(dots);
+        tileview = NULL;
+        dots = NULL;
+    }
+    page_count = 0;
+
+    lv_obj_t *screen = lv_screen_active();
+    tileview = lv_tileview_create(screen);
+    lv_obj_set_pos(tileview, 0, UI_STATUS_BAR_HEIGHT);
+    lv_obj_set_size(tileview, ui_width, ui_height - UI_STATUS_BAR_HEIGHT);
+    lv_obj_set_style_bg_opa(tileview, LV_OPA_TRANSP, 0);
+    lv_obj_set_scrollbar_mode(tileview, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_add_event_cb(tileview, tile_changed, LV_EVENT_VALUE_CHANGED, NULL);
+
+    dots = lv_obj_create(screen);
+    plain(dots);
+    lv_obj_set_size(dots, LV_SIZE_CONTENT, 8);
+    lv_obj_set_flex_flow(dots, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(dots, 8, 0);
+    lv_obj_align(dots, LV_ALIGN_BOTTOM_MID, 0, -8);
+
+    const cJSON *page;
+    cJSON_ArrayForEach(page, pages)
+    {
+        if (!cJSON_IsString(page) || page_count >= MAX_PAGES) {
+            continue;
+        }
+        lv_obj_t *tile = lv_tileview_add_tile(tileview, page_count, 0, LV_DIR_HOR);
+        lv_obj_set_scrollable(tile, false);
+        if (strcmp(page->valuestring, "climate") == 0 && !has_climate) {
+            page_climate_create(tile);
+            has_climate = true;
+        } else {
+            placeholder_create(tile, page_title(page->valuestring));
+        }
+        lv_obj_t *dot = lv_obj_create(dots);
+        plain(dot);
+        lv_obj_set_size(dot, 8, 8);
+        lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(dot, UI_COLOR_TEXT, 0);
+        page_count++;
+    }
+    update_dots();
+    ui_show_message(page_count > 0 ? NULL : tr(STR_WAITING_FOR_HUB));
+}
+
+void ui_set_state(const char *page, const cJSON *model)
+{
+    if (has_climate && strcmp(page, "climate") == 0) {
+        page_climate_update(model);
+    }
+}
+
+void ui_show_page(int index)
+{
+    if (tileview != NULL && index >= 0 && index < page_count) {
+        lv_tileview_set_tile_by_index(tileview, index, 0, LV_ANIM_OFF);
+        update_dots();
+    }
+}

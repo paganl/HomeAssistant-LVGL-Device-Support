@@ -1,0 +1,39 @@
+/* Fixed UI text, keyed by ID. The hub sends keys and raw values; the panel
+ * translates them here. */
+#ifndef PANEL_I18N_H
+#define PANEL_I18N_H
+
+#include <stdbool.h>
+
+typedef enum {
+    STR_WAITING_FOR_HUB,
+    STR_UPDATE_REQUIRED,
+    STR_OFFLINE,
+    STR_ONLINE,
+    STR_COMING_SOON,
+    STR_PAGE_CLIMATE,
+    STR_PAGE_MUSIC,
+    STR_PAGE_LIGHTS,
+    STR_PAGE_ENERGY,
+    STR_PAGE_EV,
+    STR_PAGE_WINDER,
+    STR_TARGET,
+    STR_HUMIDITY,
+    STR_NO_ZONES,
+    STR_UNAVAILABLE,
+    STR_COUNT
+} str_id_t;
+
+/* Returns false if the language is not shipped; English stays active. */
+bool i18n_set_language(const char *code);
+const char *i18n_language(void);
+const char *tr(str_id_t id);
+
+/* Translate a Home Assistant key such as an HVAC mode ("heat") or action
+ * ("heating"). Unknown keys are returned unchanged. */
+const char *tr_key(const char *key);
+
+/* Languages shipped in this firmware, as a JSON array body: "\"en\",\"nl\"". */
+#define I18N_LANGUAGES_JSON "\"en\",\"nl\""
+
+#endif /* PANEL_I18N_H */
