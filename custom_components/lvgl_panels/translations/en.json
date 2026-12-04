@@ -37,14 +37,16 @@
       "init": {
         "title": "LVGL Panels settings",
         "menu_options": {
-          "global": "Global entries (all panels)",
-          "winder": "Watch winder",
-          "panel": "One panel"
-        }
+          "global": "Weather",
+          "energy": "Energy",
+          "car": "Car",
+          "winder": "Watch winder"
+        },
+        "description": "Entries here apply to every panel. Each panel has its own Configure button in the list of panels."
       },
       "global": {
-        "title": "Global entries",
-        "description": "These apply to every panel. Leave a field empty to let the hub choose.",
+        "title": "Weather",
+        "description": "Leave the field empty to let the hub choose.",
         "data": {
           "weather_entity": "Weather"
         },
@@ -76,31 +78,83 @@
           "stop": "A button, switch or script that stops winding."
         }
       },
-      "panel": {
-        "title": "Choose a panel",
+      "energy": {
+        "title": "Energy",
+        "description": "Leave every field empty to use Home Assistant's Energy dashboard. Fill any field to use only the sensors chosen here.",
         "data": {
-          "panel": "Panel"
-        }
-      },
-      "panel_settings": {
-        "title": "Panel {panel}",
-        "description": "Entries for this panel only. Leave a field empty to let the hub choose from the panel's area and the LVGL panel label.",
-        "data": {
-          "climate": "Thermostats",
-          "players": "Music players",
-          "light_areas": "Rooms on the lights page",
-          "favourite_lights": "Favourite lights and scenes"
+          "grid_import": "Grid import (energy)",
+          "grid_export": "Grid export (energy)",
+          "solar": "Solar production (energy)",
+          "battery_in": "Battery charged (energy)",
+          "battery_out": "Battery discharged (energy)",
+          "grid_power": "Grid power (live)",
+          "solar_power": "Solar power (live)",
+          "battery_power": "Battery power (live)"
         },
         "data_description": {
-          "climate": "Up to four, in the order shown. The first is shown large.",
-          "players": "Up to eight, in the order shown. Use Music Assistant players to be able to browse and play the library.",
-          "light_areas": "Up to eight rooms, in the order shown.",
-          "favourite_lights": "Shown together as a Favourites room, whichever rooms they are in."
+          "grid_power": "Positive when importing, negative when exporting.",
+          "battery_power": "Positive when discharging, negative when charging."
+        }
+      },
+      "car": {
+        "title": "Car",
+        "description": "Choose the entity behind each value on the car page. Leave a field empty to hide that value.",
+        "data": {
+          "soc": "Battery level",
+          "range": "Range",
+          "status": "Status",
+          "plugged": "Plugged in",
+          "charging": "Charging",
+          "power": "Charging power",
+          "limit": "Charge limit",
+          "finish": "Charging finishes",
+          "start": "Start charging",
+          "stop": "Stop charging"
+        },
+        "data_description": {
+          "finish": "A timestamp, or a number of minutes remaining.",
+          "start": "A button, switch or script. A switch is also turned off to stop, if no stop entity is chosen."
         }
       }
-    },
-    "abort": {
-      "no_panels": "No panel has announced itself yet. Start a panel, then try again."
+    }
+  },
+  "config_subentries": {
+    "panel": {
+      "entry_type": "Panel",
+      "initiate_flow": {
+        "user": "Add panel",
+        "reconfigure": "Configure panel"
+      },
+      "step": {
+        "reconfigure": {
+          "title": "Panel {panel}",
+          "description": "Entries and display behaviour for this panel only. Leave an entity field empty to let the hub choose from the panel's area and the LVGL panel label.",
+          "data": {
+            "climate": "Thermostats",
+            "players": "Music players",
+            "light_areas": "Rooms on the lights page",
+            "favourite_lights": "Favourite lights and scenes",
+            "idle_seconds": "Screen timeout",
+            "sleep_seconds": "Sleep timer",
+            "brightness_day": "Brightness by day",
+            "brightness_night": "Brightness at night"
+          },
+          "data_description": {
+            "climate": "Up to four, in the order shown. The first is shown large.",
+            "players": "Up to eight, in the order shown. Use Music Assistant players to be able to browse and play the library.",
+            "light_areas": "Up to eight rooms, in the order shown.",
+            "favourite_lights": "Shown together as a Favourites room, whichever rooms they are in.",
+            "idle_seconds": "Seconds without touch before the clock and weather screen appears. 0 keeps the pages on screen.",
+            "sleep_seconds": "Seconds on the clock and weather screen before the screen turns off. 0 never turns it off.",
+            "brightness_day": "Used while the sun is up.",
+            "brightness_night": "Used while the sun is down."
+          }
+        }
+      },
+      "abort": {
+        "added_automatically": "Panels are added automatically when they connect. Start the panel and it will appear here.",
+        "reconfigure_successful": "The panel's settings were saved."
+      }
     }
   }
 }

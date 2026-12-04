@@ -46,6 +46,26 @@ class EnergySources:
         return [*self.grid_power, *self.solar_power, *self.battery_power]
 
 
+def sources_from_settings(config: dict[str, str]) -> EnergySources | None:
+    """Return sources chosen in the settings, or None to use the dashboard."""
+    if not any(config.values()):
+        return None
+
+    def one(role: str) -> list[str]:
+        return [config[role]] if config.get(role) else []
+
+    return EnergySources(
+        grid_import=one("grid_import"),
+        grid_export=one("grid_export"),
+        solar=one("solar"),
+        battery_in=one("battery_in"),
+        battery_out=one("battery_out"),
+        grid_power=one("grid_power"),
+        solar_power=one("solar_power"),
+        battery_power=one("battery_power"),
+    )
+
+
 async def async_load_sources(hass: HomeAssistant) -> EnergySources:
     """Read the Energy dashboard configuration."""
     sources = EnergySources()

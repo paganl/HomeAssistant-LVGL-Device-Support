@@ -61,6 +61,11 @@ class Topics:
         return f"{self.base}/shared/energy/live"
 
     @property
+    def shared_car(self) -> str:
+        """Retained topic for the car, shared by all panels."""
+        return f"{self.base}/shared/ev/state"
+
+    @property
     def shared_winder(self) -> str:
         """Retained topic for the watch winder, shared by all panels."""
         return f"{self.base}/shared/winder/state"

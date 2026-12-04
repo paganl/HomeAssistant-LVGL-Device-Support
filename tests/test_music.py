@@ -98,7 +98,7 @@ def _add_music_assistant(hass: HomeAssistant) -> list[ServiceCall]:
 
     async def get_library(call: ServiceCall) -> dict:
         calls.append(call)
-        key = (call.data["media_type"], call.data["favorite"])
+        key = (call.data["media_type"], call.data.get("favorite", False))
         return {"items": LIBRARY.get(key, [])}
 
     hass.services.async_register(

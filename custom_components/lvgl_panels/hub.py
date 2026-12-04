@@ -7,12 +7,13 @@ from datetime import timedelta
 import hashlib
 import json
 import logging
+from types import MappingProxyType
 from typing import Any
 
 import voluptuous as vol
 
 from homeassistant.components import mqtt
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigSubentry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import (
@@ -30,7 +31,9 @@ from homeassistant.helpers.storage import Store
 
 from .const import (
     COALESCE_SECONDS,
+    CONF_CAR,
     CONF_CLIMATE,
+    CONF_ENERGY,
     CONF_FAVOURITE_LIGHTS,
     CONF_LIGHT_AREAS,
     CONF_PANELS,
@@ -43,7 +46,9 @@ from .const import (
     ENERGY_TODAY_MINUTES,
     MANUFACTURER,
     MUSIC_LIBRARY_REFRESH_MINUTES,
+    PAGE_CAR,
     PAGE_CLIMATE,
+    PAGE_DISPLAY,
     PAGE_ENERGY,
     PAGE_LIGHTS,
     PAGE_MUSIC,
@@ -55,9 +60,10 @@ from .const import (
     STORAGE_KEY,
     STORAGE_SAVE_DELAY,
     STORAGE_VERSION,
+    SUBENTRY_PANEL,
 )
 from .models import Panel
-from .pages import climate, energy, lights, music, weather, winder
+from .pages import car, climate, display, energy, lights, music, weather, winder
 from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
@@ -107,8 +113,12 @@ class PanelHub:
         # Energy: the Energy dashboard's sources and a listener on live power.
         self._energy = energy.EnergySources()
         self._energy_tracker: CALLBACK_TYPE | None = None
-        # Watch winder: a listener on the entities chosen in the options.
+        # Watch winder and car: listeners on the entities chosen in the options.
         self._winder_tracker: CALLBACK_TYPE | None = None
+        self._car_tracker: CALLBACK_TYPE | None = None
+        # What the settings looked like at start, to tell real changes apart
+        # from the sub-entries the hub adds for new panels.
+        self.settings_snapshot: Any = None
         # Shared: the weather entity every panel shows, and its listener.
         self._weather_entity: str | None = None
         self._weather_tracker: CALLBACK_TYPE | None = None
@@ -157,10 +167,15 @@ class PanelHub:
                 timedelta(minutes=ENERGY_TODAY_MINUTES),
             )
         )
+        for panel in self.panels.values():
+            self._ensure_subentry(panel.panel_id)
+            self._register_device(panel)
+        self.settings_snapshot = self.settings()
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
         self._refresh_weather()
         self._refresh_winder()
+        self._refresh_car()
         self._schedule("library", self._publish_library)
         self._schedule("energy", self._refresh_energy)
 
@@ -181,6 +196,9 @@ class PanelHub:
         if self._winder_tracker is not None:
             self._winder_tracker()
             self._winder_tracker = None
+        if self._car_tracker is not None:
+            self._car_tracker()
+            self._car_tracker = None
         for cancel in self._pending.values():
             cancel()
         self._pending.clear()
@@ -198,6 +216,7 @@ class PanelHub:
             self.topics.state(panel_id, PAGE_CLIMATE),
             self.topics.state(panel_id, PAGE_MUSIC),
             self.topics.state(panel_id, PAGE_LIGHTS),
+            self.topics.state(panel_id, PAGE_DISPLAY),
         ):
             self._published.pop(topic, None)
             await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
@@ -266,6 +285,7 @@ class PanelHub:
             online=True,
         )
         self.panels[panel_id] = panel
+        self._ensure_subentry(panel_id)
         self._register_device(panel)
         self._schedule_save()
 
@@ -287,6 +307,7 @@ class PanelHub:
         self._schedule("weather", self._publish_weather)
         self._schedule("energy", self._refresh_energy)
         self._schedule("winder", self._publish_winder)
+        self._schedule("car", self._publish_car)
 
     async def _handle_command(self, msg: mqtt.ReceiveMessage) -> None:
         """Validate an intent from a panel, carry it out and acknowledge it."""
@@ -335,6 +356,8 @@ class PanelHub:
             await music.async_handle_command(
                 self.hass, self._players.get(panel_id, []), self.library, command
             )
+        elif page == PAGE_CAR:
+            await car.async_handle_command(self.hass, self._car_config(), command)
         elif page == PAGE_WINDER:
             await winder.async_handle_command(self.hass, self._winder_config(), command)
         elif page == PAGE_LIGHTS:
@@ -367,6 +390,13 @@ class PanelHub:
             @callback
             def weather_changed(event: Event[Any]) -> None:
                 self._schedule("weather", self._publish_weather)
+                if event.data["entity_id"] == weather.SUN_ENTITY:
+                    # Day and night change every panel's brightness.
+                    for panel_id in self.panels:
+                        self._schedule(
+                            f"display:{panel_id}",
+                            lambda pid=panel_id: self._publish_display(pid),
+                        )
 
             tracked = [weather.SUN_ENTITY] + ([entity_id] if entity_id else [])
             self._weather_tracker = async_track_state_change_event(
@@ -384,7 +414,7 @@ class PanelHub:
         )
         area_id = device.area_id if device else None
 
-        settings = self.entry.options.get(CONF_PANELS, {}).get(panel_id, {})
+        settings = self.panel_settings(panel_id)
 
         zones: list[str] = []
         if supported and PAGE_CLIMATE in panel.pages:
@@ -424,6 +454,7 @@ class PanelHub:
         self._schedule(f"climate:{panel_id}", lambda: self._publish_climate(panel_id))
         self._schedule(f"music:{panel_id}", lambda: self._publish_music(panel_id))
         self._schedule(f"lights:{panel_id}", lambda: self._publish_lights(panel_id))
+        self._schedule(f"display:{panel_id}", lambda: self._publish_display(panel_id))
 
     @callback
     def _update_shared_rooms(self) -> None:
@@ -514,7 +545,12 @@ class PanelHub:
         """Stop tracking and pending publishes for a panel."""
         if tracker := self._trackers.pop(panel_id, None):
             tracker()
-        for job in (f"climate:{panel_id}", f"music:{panel_id}", f"lights:{panel_id}"):
+        for job in (
+            f"climate:{panel_id}",
+            f"music:{panel_id}",
+            f"lights:{panel_id}",
+            f"display:{panel_id}",
+        ):
             if pending := self._pending.pop(job, None):
                 pending()
         self._zones.pop(panel_id, None)
@@ -623,6 +659,93 @@ class PanelHub:
             self.topics.shared_library, await self.library.async_refresh()
         )
 
+    # ---- Settings -------------------------------------------------------
+
+    def settings(self) -> dict[str, Any]:
+        """Return everything the user can change: options and panel settings."""
+        return {
+            "options": dict(self.entry.options),
+            "panels": {
+                subentry.unique_id: dict(subentry.data)
+                for subentry in self.entry.subentries.values()
+                if subentry.subentry_type == SUBENTRY_PANEL
+            },
+        }
+
+    def _subentry(self, panel_id: str) -> ConfigSubentry | None:
+        """Return the sub-entry that holds a panel's settings."""
+        for subentry in self.entry.subentries.values():
+            if (
+                subentry.subentry_type == SUBENTRY_PANEL
+                and subentry.unique_id == panel_id
+            ):
+                return subentry
+        return None
+
+    def subentry_id(self, panel_id: str) -> str | None:
+        """Return the ID of a panel's sub-entry, for its device and entities."""
+        subentry = self._subentry(panel_id)
+        return subentry.subentry_id if subentry else None
+
+    def panel_settings(self, panel_id: str) -> dict[str, Any]:
+        """Return a panel's own settings."""
+        subentry = self._subentry(panel_id)
+        return dict(subentry.data) if subentry else {}
+
+    def _ensure_subentry(self, panel_id: str) -> None:
+        """Give a panel its own sub-entry, so it can be configured by itself."""
+        if self._subentry(panel_id) is not None:
+            return
+        # Settings saved by an earlier version lived in the options.
+        seed = self.entry.options.get(CONF_PANELS, {}).get(panel_id, {})
+        self.hass.config_entries.async_add_subentry(
+            self.entry,
+            ConfigSubentry(
+                data=MappingProxyType(dict(seed)),
+                subentry_type=SUBENTRY_PANEL,
+                title=f"Panel {panel_id}",
+                unique_id=panel_id,
+            ),
+        )
+
+    async def _publish_display(self, panel_id: str) -> None:
+        """Publish a panel's brightness and timers."""
+        if panel_id not in self.panels:
+            return
+        await self._publish_if_changed(
+            self.topics.state(panel_id, PAGE_DISPLAY),
+            display.build(self.hass, self.panel_settings(panel_id)),
+        )
+
+    def _car_config(self) -> dict[str, str]:
+        """Return the car's entities from the options."""
+        return self.entry.options.get(CONF_CAR, {})
+
+    @callback
+    def _refresh_car(self) -> None:
+        """Track the car's entities and publish the page."""
+        if self._car_tracker is not None:
+            self._car_tracker()
+            self._car_tracker = None
+
+        @callback
+        def car_changed(event: Event[Any]) -> None:
+            self._schedule("car", self._publish_car)
+
+        if entities := car.tracked_entities(self._car_config()):
+            self._car_tracker = async_track_state_change_event(
+                self.hass, entities, car_changed
+            )
+        self._schedule("car", self._publish_car)
+
+    async def _publish_car(self) -> None:
+        """Publish the car for all panels."""
+        if not any(PAGE_CAR in panel.pages for panel in self.panels.values()):
+            return
+        await self._publish_if_changed(
+            self.topics.shared_car, car.build(self.hass, self._car_config())
+        )
+
     def _winder_config(self) -> dict[str, str]:
         """Return the watch winder's entities from the options."""
         return self.entry.options.get(CONF_WINDER, {})
@@ -660,7 +783,9 @@ class PanelHub:
         """Re-read the Energy dashboard's sources and publish both topics."""
         if not self._wants_energy():
             return
-        self._energy = await energy.async_load_sources(self.hass)
+        self._energy = energy.sources_from_settings(
+            self.entry.options.get(CONF_ENERGY, {})
+        ) or await energy.async_load_sources(self.hass)
         if self._energy_tracker is not None:
             self._energy_tracker()
             self._energy_tracker = None
@@ -710,14 +835,26 @@ class PanelHub:
 
     def _register_device(self, panel: Panel) -> None:
         """Create or update the panel's device registry entry."""
-        dr.async_get(self.hass).async_get_or_create(
+        subentry = self._subentry(panel.panel_id)
+        subentry_id = subentry.subentry_id if subentry else None
+        device_reg = dr.async_get(self.hass)
+        device = device_reg.async_get_or_create(
             config_entry_id=self.entry.entry_id,
+            config_subentry_id=subentry_id,
             identifiers={(DOMAIN, panel.panel_id)},
             manufacturer=MANUFACTURER,
             model=panel.hardware,
             sw_version=panel.firmware,
             name=f"Panel {panel.panel_id}",
         )
+        # A device registered before panels had sub-entries is moved into its own.
+        linked = device.config_entries_subentries.get(self.entry.entry_id, set())
+        if subentry_id and None in linked:
+            device_reg.async_update_device(
+                device.id,
+                remove_config_entry_id=self.entry.entry_id,
+                remove_config_subentry_id=None,
+            )
 
     def _schedule_save(self) -> None:
         """Persist the known panels."""

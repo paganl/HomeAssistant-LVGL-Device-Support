@@ -37,14 +37,16 @@
       "init": {
         "title": "Instellingen LVGL Panels",
         "menu_options": {
-          "global": "Globale items (alle panelen)",
-          "winder": "Horlogeopwinder",
-          "panel": "Eén paneel"
-        }
+          "global": "Weer",
+          "energy": "Energie",
+          "car": "Auto",
+          "winder": "Horlogeopwinder"
+        },
+        "description": "Items hier gelden voor elk paneel. Elk paneel heeft een eigen knop Configureren in de lijst met panelen."
       },
       "global": {
-        "title": "Globale items",
-        "description": "Deze gelden voor elk paneel. Laat een veld leeg om de hub te laten kiezen.",
+        "title": "Weer",
+        "description": "Laat het veld leeg om de hub te laten kiezen.",
         "data": {
           "weather_entity": "Weer"
         },
@@ -76,31 +78,83 @@
           "stop": "Een knop, schakelaar of script dat het opwinden stopt."
         }
       },
-      "panel": {
-        "title": "Kies een paneel",
+      "energy": {
+        "title": "Energie",
+        "description": "Laat alle velden leeg om het Energiedashboard van Home Assistant te gebruiken. Vul een veld in om alleen de hier gekozen sensoren te gebruiken.",
         "data": {
-          "panel": "Paneel"
-        }
-      },
-      "panel_settings": {
-        "title": "Paneel {panel}",
-        "description": "Items voor alleen dit paneel. Laat een veld leeg om de hub te laten kiezen op basis van de ruimte van het paneel en het label LVGL panel.",
-        "data": {
-          "climate": "Thermostaten",
-          "players": "Muziekspelers",
-          "light_areas": "Kamers op de verlichtingspagina",
-          "favourite_lights": "Favoriete lampen en scènes"
+          "grid_import": "Afname van het net (energie)",
+          "grid_export": "Teruglevering aan het net (energie)",
+          "solar": "Zonne-opwekking (energie)",
+          "battery_in": "Batterij geladen (energie)",
+          "battery_out": "Batterij ontladen (energie)",
+          "grid_power": "Vermogen net (actueel)",
+          "solar_power": "Vermogen zon (actueel)",
+          "battery_power": "Vermogen batterij (actueel)"
         },
         "data_description": {
-          "climate": "Maximaal vier, in de getoonde volgorde. De eerste wordt groot weergegeven.",
-          "players": "Maximaal acht, in de getoonde volgorde. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen.",
-          "light_areas": "Maximaal acht kamers, in de getoonde volgorde.",
-          "favourite_lights": "Samen getoond als de kamer Favorieten, in welke kamer ze ook staan."
+          "grid_power": "Positief bij afname, negatief bij teruglevering.",
+          "battery_power": "Positief bij ontladen, negatief bij laden."
+        }
+      },
+      "car": {
+        "title": "Auto",
+        "description": "Kies de entiteit achter elke waarde op de autopagina. Laat een veld leeg om die waarde te verbergen.",
+        "data": {
+          "soc": "Batterijniveau",
+          "range": "Actieradius",
+          "status": "Status",
+          "plugged": "Aangesloten",
+          "charging": "Laadt",
+          "power": "Laadvermogen",
+          "limit": "Laadlimiet",
+          "finish": "Laden klaar",
+          "start": "Laden starten",
+          "stop": "Laden stoppen"
+        },
+        "data_description": {
+          "finish": "Een tijdstip, of een aantal resterende minuten.",
+          "start": "Een knop, schakelaar of script. Een schakelaar wordt ook uitgezet om te stoppen als er geen stop-entiteit is gekozen."
         }
       }
-    },
-    "abort": {
-      "no_panels": "Er heeft zich nog geen paneel aangemeld. Start een paneel en probeer het opnieuw."
+    }
+  },
+  "config_subentries": {
+    "panel": {
+      "entry_type": "Paneel",
+      "initiate_flow": {
+        "user": "Paneel toevoegen",
+        "reconfigure": "Paneel configureren"
+      },
+      "step": {
+        "reconfigure": {
+          "title": "Paneel {panel}",
+          "description": "Items en schermgedrag voor alleen dit paneel. Laat een entiteitsveld leeg om de hub te laten kiezen op basis van de ruimte van het paneel en het label LVGL panel.",
+          "data": {
+            "climate": "Thermostaten",
+            "players": "Muziekspelers",
+            "light_areas": "Kamers op de verlichtingspagina",
+            "favourite_lights": "Favoriete lampen en scènes",
+            "idle_seconds": "Schermtime-out",
+            "sleep_seconds": "Slaaptimer",
+            "brightness_day": "Helderheid overdag",
+            "brightness_night": "Helderheid 's nachts"
+          },
+          "data_description": {
+            "climate": "Maximaal vier, in de getoonde volgorde. De eerste wordt groot weergegeven.",
+            "players": "Maximaal acht, in de getoonde volgorde. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen.",
+            "light_areas": "Maximaal acht kamers, in de getoonde volgorde.",
+            "favourite_lights": "Samen getoond als de kamer Favorieten, in welke kamer ze ook staan.",
+            "idle_seconds": "Seconden zonder aanraking voordat het klok- en weerscherm verschijnt. Bij 0 blijven de pagina's staan.",
+            "sleep_seconds": "Seconden op het klok- en weerscherm voordat het scherm uitgaat. Bij 0 gaat het nooit uit.",
+            "brightness_day": "Gebruikt terwijl de zon op is.",
+            "brightness_night": "Gebruikt terwijl de zon onder is."
+          }
+        }
+      },
+      "abort": {
+        "added_automatically": "Panelen worden automatisch toegevoegd wanneer ze verbinding maken. Start het paneel en het verschijnt hier.",
+        "reconfigure_successful": "De instellingen van het paneel zijn opgeslagen."
+      }
     }
   }
 }

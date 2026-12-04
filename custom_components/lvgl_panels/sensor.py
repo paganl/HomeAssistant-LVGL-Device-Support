@@ -24,7 +24,10 @@ async def async_setup_entry(
 
     @callback
     def add_panel(panel_id: str) -> None:
-        async_add_entities([PanelFirmwareSensor(hub, panel_id)])
+        async_add_entities(
+            [PanelFirmwareSensor(hub, panel_id)],
+            config_subentry_id=hub.subentry_id(panel_id),
+        )
 
     for panel_id in hub.panels:
         add_panel(panel_id)

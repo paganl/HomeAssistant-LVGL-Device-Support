@@ -34,8 +34,24 @@ async def async_setup_entry(hass: HomeAssistant, entry: LvglPanelsConfigEntry) -
 async def _async_options_updated(
     hass: HomeAssistant, entry: LvglPanelsConfigEntry
 ) -> None:
-    """Apply changed settings by restarting the hub."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Apply changed settings.
+
+    A sub-entry the hub added for a new panel changes nothing that is already
+    running. A removed sub-entry forgets its panel. Anything else restarts the
+    hub so every page is rebuilt from the new settings.
+    """
+    hub = entry.runtime_data
+    before, after = hub.settings_snapshot, hub.settings()
+    hub.settings_snapshot = after
+    removed = before["panels"].keys() - after["panels"].keys()
+    for panel_id in removed:
+        await hub.async_forget_panel(panel_id)
+    changed = before["options"] != after["options"] or any(
+        before["panels"][panel_id] != after["panels"][panel_id]
+        for panel_id in before["panels"].keys() & after["panels"].keys()
+    )
+    if changed:
+        await hass.config_entries.async_reload(entry.entry_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: LvglPanelsConfigEntry) -> bool:
@@ -49,7 +65,12 @@ async def async_remove_config_entry_device(
     hass: HomeAssistant, entry: LvglPanelsConfigEntry, device: dr.DeviceEntry
 ) -> bool:
     """Remove a panel: forget it and clear its retained config."""
+    hub = entry.runtime_data
     for domain, panel_id in device.identifiers:
-        if domain == DOMAIN:
-            await entry.runtime_data.async_forget_panel(panel_id)
+        if domain != DOMAIN:
+            continue
+        await hub.async_forget_panel(panel_id)
+        for subentry in list(entry.subentries.values()):
+            if subentry.unique_id == panel_id:
+                hass.config_entries.async_remove_subentry(entry, subentry.subentry_id)
     return True
