@@ -1,6 +1,7 @@
 {
   "domain": "lvgl_panels",
   "name": "LVGL Panels",
+  "after_dependencies": ["energy", "recorder"],
   "codeowners": ["@paganl"],
   "config_flow": true,
   "dependencies": ["mqtt"],

@@ -17,9 +17,10 @@ Early development. This release contains the foundation of the hub:
 | Hub: music page (Music Assistant players, library, commands) | Working, tested against a stand-in for Music Assistant |
 | Hub: weather (conditions and four-hour rain forecast) | Working, tested against a stand-in forecast |
 | Hub: lights page (rooms, favourites, colour, scenes) | Working, tested |
-| Hub: energy, EV and watch winder pages | Not started |
+| Hub: energy page (from the Energy dashboard) | Working, tested against stand-in statistics |
+| Hub: EV and watch winder pages | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate, music and lights pages, weather and idle screen, English and Dutch | Working in the simulator |
+| Device app: shared core, climate, music, lights and energy pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -138,6 +139,18 @@ Intents use `"page":"lights"`:
 | `set_color` | light | `[hue 0-360, saturation 0-100]` |
 | `scene` | scene | none |
 | `all_off` | room | none |
+
+## Energy page
+
+The energy page follows the layout of Home Assistant's energy distribution card and reads the same sources, so there is nothing to configure: set up the Energy dashboard in Home Assistant and the page fills in.
+
+![Energy page](docs/images/energy-en.png)
+
+- **Sources:** the grid, solar and battery entries of the Energy dashboard. Solar and battery only appear if they are configured there.
+- **Today:** totals since midnight from Home Assistant's long-term statistics, refreshed every 5 minutes on `<base>/shared/energy/today`.
+- **Now:** live power on `<base>/shared/energy/live`, at most once every 5 seconds. It needs power sensors in the Energy dashboard's configuration; without them the "Now" list is left out.
+- **Lines:** a dot travels along each line that is carrying power now. Without live power, the lines used at any point today are marked.
+- **Not shown:** gas, water and individual devices.
 
 ## Weather and idle screen
 

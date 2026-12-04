@@ -43,6 +43,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_SATURATION] = "Colour strength",
             [STR_ON] = "On",
             [STR_OFF] = "Off",
+            [STR_SOLAR] = "Solar",
+            [STR_GRID] = "Grid",
+            [STR_HOME] = "Home",
+            [STR_BATTERY] = "Battery",
+            [STR_NOW] = "Now",
+            [STR_TODAY] = "Today",
+            [STR_USED] = "Used",
+            [STR_IMPORTED] = "Imported",
+            [STR_EXPORTED] = "Exported",
+            [STR_NO_ENERGY] = "Set up the Energy dashboard in Home Assistant",
         },
     [LANG_NL] =
         {
@@ -79,6 +89,16 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_SATURATION] = "Kleursterkte",
             [STR_ON] = "Aan",
             [STR_OFF] = "Uit",
+            [STR_SOLAR] = "Zon",
+            [STR_GRID] = "Net",
+            [STR_HOME] = "Thuis",
+            [STR_BATTERY] = "Batterij",
+            [STR_NOW] = "Nu",
+            [STR_TODAY] = "Vandaag",
+            [STR_USED] = "Verbruikt",
+            [STR_IMPORTED] = "Afgenomen",
+            [STR_EXPORTED] = "Teruggeleverd",
+            [STR_NO_ENERGY] = "Stel het Energiedashboard in Home Assistant in",
         },
 };
 

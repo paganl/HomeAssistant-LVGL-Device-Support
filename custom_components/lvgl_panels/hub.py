@@ -32,9 +32,12 @@ from .const import (
     COALESCE_SECONDS,
     CONTRACT_VERSION,
     DOMAIN,
+    ENERGY_LIVE_SECONDS,
+    ENERGY_TODAY_MINUTES,
     MANUFACTURER,
     MUSIC_LIBRARY_REFRESH_MINUTES,
     PAGE_CLIMATE,
+    PAGE_ENERGY,
     PAGE_LIGHTS,
     PAGE_MUSIC,
     PANEL_ID_PATTERN,
@@ -46,7 +49,7 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import Panel
-from .pages import climate, lights, music, weather
+from .pages import climate, energy, lights, music, weather
 from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
@@ -93,6 +96,9 @@ class PanelHub:
         self._rooms: dict[str, list[lights.Room]] = {}
         self._shared_rooms: dict[str, lights.Room] = {}
         self._light_tracker: CALLBACK_TYPE | None = None
+        # Energy: the Energy dashboard's sources and a listener on live power.
+        self._energy = energy.EnergySources()
+        self._energy_tracker: CALLBACK_TYPE | None = None
         # Shared: the weather entity every panel shows, and its listener.
         self._weather_entity: str | None = None
         self._weather_tracker: CALLBACK_TYPE | None = None
@@ -134,10 +140,18 @@ class PanelHub:
                 self.hass, self._handle_weather_interval, weather.REFRESH_INTERVAL
             )
         )
+        self._unsubscribers.append(
+            async_track_time_interval(
+                self.hass,
+                self._handle_energy_interval,
+                timedelta(minutes=ENERGY_TODAY_MINUTES),
+            )
+        )
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
         self._refresh_weather()
         self._schedule("library", self._publish_library)
+        self._schedule("energy", self._refresh_energy)
 
     async def async_stop(self) -> None:
         """Unsubscribe from panel topics and persist the known panels."""
@@ -150,6 +164,9 @@ class PanelHub:
         if self._weather_tracker is not None:
             self._weather_tracker()
             self._weather_tracker = None
+        if self._energy_tracker is not None:
+            self._energy_tracker()
+            self._energy_tracker = None
         for cancel in self._pending.values():
             cancel()
         self._pending.clear()
@@ -254,6 +271,7 @@ class PanelHub:
             )
         self._refresh_panel(panel_id)
         self._schedule("weather", self._publish_weather)
+        self._schedule("energy", self._refresh_energy)
 
     async def _handle_command(self, msg: mqtt.ReceiveMessage) -> None:
         """Validate an intent from a panel, carry it out and acknowledge it."""
@@ -480,8 +498,13 @@ class PanelHub:
     # ---- Publishing -----------------------------------------------------
 
     @callback
-    def _schedule(self, job: str, publish: Callable[[], Awaitable[None]]) -> None:
-        """Merge changes within a short window into one publish."""
+    def _schedule(
+        self,
+        job: str,
+        publish: Callable[[], Awaitable[None]],
+        delay: float = COALESCE_SECONDS,
+    ) -> None:
+        """Merge changes within a window into one publish."""
         if job in self._pending:
             return
 
@@ -489,7 +512,7 @@ class PanelHub:
             self._pending.pop(job, None)
             await publish()
 
-        self._pending[job] = async_call_later(self.hass, COALESCE_SECONDS, run)
+        self._pending[job] = async_call_later(self.hass, delay, run)
 
     async def _publish_if_changed(self, topic: str, model: dict[str, Any]) -> None:
         """Publish a retained view model unless it equals the last one sent."""
@@ -573,6 +596,47 @@ class PanelHub:
         await self._publish_if_changed(
             self.topics.shared_library, await self.library.async_refresh()
         )
+
+    def _wants_energy(self) -> bool:
+        """Return whether any panel shows the energy page."""
+        return any(PAGE_ENERGY in panel.pages for panel in self.panels.values())
+
+    async def _refresh_energy(self) -> None:
+        """Re-read the Energy dashboard's sources and publish both topics."""
+        if not self._wants_energy():
+            return
+        self._energy = await energy.async_load_sources(self.hass)
+        if self._energy_tracker is not None:
+            self._energy_tracker()
+            self._energy_tracker = None
+
+        @callback
+        def power_changed(event: Event[Any]) -> None:
+            self._schedule(
+                "energy-live", self._publish_energy_live, ENERGY_LIVE_SECONDS
+            )
+
+        if self._energy.power_entities:
+            self._energy_tracker = async_track_state_change_event(
+                self.hass, self._energy.power_entities, power_changed
+            )
+        await self._publish_energy_live()
+        await self._publish_if_changed(
+            self.topics.shared_energy_today,
+            await energy.async_build_today(self.hass, self._energy),
+        )
+
+    async def _publish_energy_live(self) -> None:
+        """Publish live power for all panels."""
+        if not self._wants_energy():
+            return
+        await self._publish_if_changed(
+            self.topics.shared_energy_live, energy.build_live(self.hass, self._energy)
+        )
+
+    async def _handle_energy_interval(self, _now: Any) -> None:
+        """Refresh today's totals, and pick up Energy dashboard changes."""
+        await self._refresh_energy()
 
     async def _handle_weather_interval(self, _now: Any) -> None:
         """Refresh the forecast periodically."""

@@ -51,6 +51,16 @@ class Topics:
         return f"{self.base}/shared/lights/{room_key}/state"
 
     @property
+    def shared_energy_today(self) -> str:
+        """Retained topic for today's energy totals, shared by all panels."""
+        return f"{self.base}/shared/energy/today"
+
+    @property
+    def shared_energy_live(self) -> str:
+        """Retained topic for live power, shared by all panels."""
+        return f"{self.base}/shared/energy/live"
+
+    @property
     def shared_weather(self) -> str:
         """Retained topic for the weather, shared by all panels."""
         return f"{self.base}/shared/weather"
