@@ -44,6 +44,7 @@ add_library(panel_core STATIC
   core/page_music.c
   core/page_lights.c
   core/page_energy.c
+  core/page_winder.c
   core/widgets.c
   core/weather.c
   core/weather_icon.c

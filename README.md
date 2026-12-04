@@ -18,9 +18,11 @@ Early development. This release contains the foundation of the hub:
 | Hub: weather (conditions and four-hour rain forecast) | Working, tested against a stand-in forecast |
 | Hub: lights page (rooms, favourites, colour, scenes) | Working, tested |
 | Hub: energy page (from the Energy dashboard) | Working, tested against stand-in statistics |
-| Hub: EV and watch winder pages | Not started |
+| Hub: watch winder page | Working, tested |
+| Hub: settings for entities (global, per panel, watch winder) | Working, tested |
+| Hub: EV page | Not started |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate, music, lights and energy pages, weather and idle screen, English and Dutch | Working in the simulator |
+| Device app: shared core, climate, music, lights, energy and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
 | Device app: Raspberry Pi and ESP32 platform layers | Not started |
 
@@ -50,6 +52,20 @@ Early development. This release contains the foundation of the hub:
 3. Enter the base topic (default `lvgl`). All panel topics live under it.
 
 Only one hub can be set up. Setup fails with a clear message if the MQTT integration is not connected.
+
+## Settings
+
+Open **Settings > Devices & services > LVGL Panels > Configure**. Every field is optional: an empty field keeps the automatic choice, a filled one replaces it.
+
+| Menu | What you set | If left empty |
+| --- | --- | --- |
+| **Global entries** | The weather entity for every panel | A weather entity with the `LVGL panel` label, else the first one |
+| **Watch winder** | One entity for each value on the watch winder page, plus start and stop | The page asks you to choose them |
+| **One panel** | For the chosen panel: thermostats, music players, rooms on the lights page, favourite lights and scenes | Chosen from the panel's area and the `LVGL panel` label |
+
+The panel list in **One panel** holds every panel that has announced itself. Saving restarts the hub and republishes everything.
+
+Energy needs no settings here: it follows Home Assistant's own Energy dashboard.
 
 ## How panels appear
 
@@ -139,6 +155,14 @@ Intents use `"page":"lights"`:
 | `set_color` | light | `[hue 0-360, saturation 0-100]` |
 | `scene` | scene | none |
 | `all_off` | room | none |
+
+## Watch winder page
+
+![Watch winder page](docs/images/winder-en.png)
+
+The page shows today's turns against the daily target, clockwise and counter-clockwise counts, the current cycle, the next cycle and interval, the schedule, and start and stop. Choose the entity behind each value under **Configure > Watch winder**; a value with no entity is shown as `--`, and the start and stop buttons only appear if an entity is chosen for them.
+
+One retained message on `<base>/shared/winder/state` carries `status`, `running`, `turns_today`, `turns_target`, `turns_cw`, `turns_ccw`, `cycle_turns`, `cycle_target`, `next_cycle`, `interval`, `schedule_start`, `schedule_end`, `can_start` and `can_stop`. Intents use `"page":"winder"` with the action `start` or `stop`; a button entity is pressed, anything else is turned on.
 
 ## Energy page
 
