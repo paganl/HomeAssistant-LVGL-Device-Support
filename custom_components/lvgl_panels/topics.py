@@ -37,6 +37,15 @@ class Topics:
         """Retained view-model topic for one page of a panel."""
         return f"{self.base}/panel/{panel_id}/state/{page}"
 
+    def shared_player(self, player_key: str) -> str:
+        """Retained state topic for one media player, shared by all panels."""
+        return f"{self.base}/shared/media/{player_key}/state"
+
+    @property
+    def shared_library(self) -> str:
+        """Retained topic for the music library, shared by all panels."""
+        return f"{self.base}/shared/media/library"
+
     def ack(self, panel_id: str) -> str:
         """Command result topic for a panel."""
         return f"{self.base}/panel/{panel_id}/ack"

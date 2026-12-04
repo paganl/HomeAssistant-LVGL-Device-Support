@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from datetime import timedelta
 import hashlib
 import json
 import logging
@@ -16,7 +17,11 @@ from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_call_later, async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -24,7 +29,9 @@ from .const import (
     CONTRACT_VERSION,
     DOMAIN,
     MANUFACTURER,
+    MUSIC_LIBRARY_REFRESH_MINUTES,
     PAGE_CLIMATE,
+    PAGE_MUSIC,
     PANEL_ID_PATTERN,
     SIGNAL_PANEL_ADDED,
     SIGNAL_PANEL_UPDATED,
@@ -34,7 +41,8 @@ from .const import (
     STORAGE_VERSION,
 )
 from .models import Panel
-from .pages import climate
+from .pages import climate, music
+from .pages.common import CommandError, opaque_key
 from .topics import Topics
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,10 +74,17 @@ class PanelHub:
         self.entry = entry
         self.topics = Topics(base_topic)
         self.panels: dict[str, Panel] = {}
+        self.library = music.MusicLibrary(hass)
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._unsubscribers: list[Callable[[], None]] = []
+        # Per panel: the entities behind each page, and the listener on them.
         self._zones: dict[str, list[str]] = {}
+        self._players: dict[str, list[str]] = {}
         self._trackers: dict[str, CALLBACK_TYPE] = {}
+        # Shared: one listener for every media player any panel offers.
+        self._shared_players: set[str] = set()
+        self._player_tracker: CALLBACK_TYPE | None = None
+        # Coalescing and change detection, keyed by job name and by topic.
         self._pending: dict[str, CALLBACK_TYPE] = {}
         self._published: dict[str, str] = {}
 
@@ -79,21 +94,14 @@ class PanelHub:
         for data in (stored or {}).get("panels", []):
             panel = Panel.from_dict(data)
             self.panels[panel.panel_id] = panel
-        self._unsubscribers.append(
-            await mqtt.async_subscribe(
-                self.hass, self.topics.hello_filter, self._handle_hello
+        for topic, handler in (
+            (self.topics.hello_filter, self._handle_hello),
+            (self.topics.status_filter, self._handle_status),
+            (self.topics.cmd_filter, self._handle_command),
+        ):
+            self._unsubscribers.append(
+                await mqtt.async_subscribe(self.hass, topic, handler)
             )
-        )
-        self._unsubscribers.append(
-            await mqtt.async_subscribe(
-                self.hass, self.topics.status_filter, self._handle_status
-            )
-        )
-        self._unsubscribers.append(
-            await mqtt.async_subscribe(
-                self.hass, self.topics.cmd_filter, self._handle_command
-            )
-        )
         for event_type in (
             dr.EVENT_DEVICE_REGISTRY_UPDATED,
             er.EVENT_ENTITY_REGISTRY_UPDATED,
@@ -101,8 +109,16 @@ class PanelHub:
             self._unsubscribers.append(
                 self.hass.bus.async_listen(event_type, self._handle_registry_update)
             )
+        self._unsubscribers.append(
+            async_track_time_interval(
+                self.hass,
+                self._handle_library_interval,
+                timedelta(minutes=MUSIC_LIBRARY_REFRESH_MINUTES),
+            )
+        )
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
+        self._schedule("library", self._publish_library)
 
     async def async_stop(self) -> None:
         """Unsubscribe from panel topics and persist the known panels."""
@@ -110,18 +126,24 @@ class PanelHub:
             self._unsubscribers.pop()()
         for panel_id in list(self._trackers):
             self._stop_panel(panel_id)
+        self._update_shared_players()
+        for cancel in self._pending.values():
+            cancel()
+        self._pending.clear()
         await self._store.async_save(self._storage_data())
 
     async def async_forget_panel(self, panel_id: str) -> None:
-        """Forget a panel and clear its retained config."""
+        """Forget a panel and clear its retained topics."""
         if self.panels.pop(panel_id, None) is None:
             return
         self._stop_panel(panel_id)
-        self._published.pop(panel_id, None)
+        self._update_shared_players()
         for topic in (
             self.topics.config(panel_id),
             self.topics.state(panel_id, PAGE_CLIMATE),
+            self.topics.state(panel_id, PAGE_MUSIC),
         ):
+            self._published.pop(topic, None)
             await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
         self._schedule_save()
 
@@ -150,6 +172,8 @@ class PanelHub:
         if language in panel.languages:
             return language
         return "en" if "en" in panel.languages else panel.languages[0]
+
+    # ---- Messages from panels -------------------------------------------
 
     @callback
     def _handle_status(self, msg: mqtt.ReceiveMessage) -> None:
@@ -220,12 +244,8 @@ class PanelHub:
 
         error: str | None = None
         try:
-            if command.get("page") != PAGE_CLIMATE:
-                raise climate.CommandError("unknown_page")
-            await climate.async_handle_command(
-                self.hass, self._zones.get(panel_id, []), command
-            )
-        except climate.CommandError as err:
+            await self._async_run_command(panel_id, command)
+        except CommandError as err:
             error = str(err)
         except (HomeAssistantError, vol.Invalid) as err:
             _LOGGER.warning("Command from panel %s failed: %s", panel_id, err)
@@ -242,6 +262,25 @@ class PanelHub:
             retain=False,
         )
 
+    async def _async_run_command(self, panel_id: str, command: dict[str, Any]) -> None:
+        """Route an intent to the page it belongs to."""
+        page = command.get("page")
+        if page == PAGE_CLIMATE:
+            await climate.async_handle_command(
+                self.hass, self._zones.get(panel_id, []), command
+            )
+        elif page == PAGE_MUSIC:
+            if command.get("action") == music.ACTION_REFRESH_LIBRARY:
+                await self._publish_library()
+                return
+            await music.async_handle_command(
+                self.hass, self._players.get(panel_id, []), self.library, command
+            )
+        else:
+            raise CommandError("unknown_page")
+
+    # ---- Resolution and tracking ----------------------------------------
+
     @callback
     def _handle_registry_update(self, event: Event[Any]) -> None:
         """Re-resolve every panel when areas, labels or entities change."""
@@ -252,67 +291,167 @@ class PanelHub:
     def _refresh_panel(self, panel_id: str) -> None:
         """Resolve the panel's entities, track them and publish its pages."""
         panel = self.panels[panel_id]
+        supported = panel.contract == CONTRACT_VERSION
+        device = dr.async_get(self.hass).async_get_device(
+            identifiers={(DOMAIN, panel_id)}
+        )
+        area_id = device.area_id if device else None
+
         zones: list[str] = []
-        if PAGE_CLIMATE in panel.pages and panel.contract == CONTRACT_VERSION:
-            device = dr.async_get(self.hass).async_get_device(
-                identifiers={(DOMAIN, panel_id)}
-            )
-            zones = climate.resolve(self.hass, device.area_id if device else None)
+        if supported and PAGE_CLIMATE in panel.pages:
+            zones = climate.resolve(self.hass, area_id)
+        players: list[str] = []
+        if supported and PAGE_MUSIC in panel.pages:
+            players = music.resolve(self.hass, area_id)
+
         if zones != self._zones.get(panel_id) or panel_id not in self._trackers:
             if tracker := self._trackers.pop(panel_id, None):
                 tracker()
             self._zones[panel_id] = zones
 
             @callback
-            def state_changed(event: Event[Any]) -> None:
-                self._schedule_publish(panel_id)
+            def zone_changed(event: Event[Any]) -> None:
+                self._schedule(
+                    f"climate:{panel_id}", lambda: self._publish_climate(panel_id)
+                )
 
             self._trackers[panel_id] = async_track_state_change_event(
-                self.hass, zones, state_changed
+                self.hass, zones, zone_changed
             )
-        self._schedule_publish(panel_id)
+        self._players[panel_id] = players
+        self._update_shared_players()
+
+        self._schedule(f"climate:{panel_id}", lambda: self._publish_climate(panel_id))
+        self._schedule(f"music:{panel_id}", lambda: self._publish_music(panel_id))
+
+    @callback
+    def _update_shared_players(self) -> None:
+        """Track the union of players offered to panels; clear dropped ones."""
+        wanted = {
+            entity_id
+            for panel_id, players in self._players.items()
+            if panel_id in self.panels
+            for entity_id in players
+        }
+        if wanted == self._shared_players and (
+            self._player_tracker is not None or not wanted
+        ):
+            return
+        for entity_id in self._shared_players - wanted:
+            self._schedule(
+                f"clear:{entity_id}", lambda eid=entity_id: self._clear_player(eid)
+            )
+        if self._player_tracker is not None:
+            self._player_tracker()
+            self._player_tracker = None
+        self._shared_players = wanted
+
+        @callback
+        def player_changed(event: Event[Any]) -> None:
+            entity_id = event.data["entity_id"]
+            self._schedule(
+                f"player:{entity_id}", lambda: self._publish_player(entity_id)
+            )
+            # A renamed player changes the list each panel shows.
+            for panel_id, players in self._players.items():
+                if entity_id in players:
+                    self._schedule(
+                        f"music:{panel_id}",
+                        lambda pid=panel_id: self._publish_music(pid),
+                    )
+
+        if wanted:
+            self._player_tracker = async_track_state_change_event(
+                self.hass, sorted(wanted), player_changed
+            )
+        for entity_id in wanted:
+            self._schedule(
+                f"player:{entity_id}", lambda eid=entity_id: self._publish_player(eid)
+            )
 
     @callback
     def _stop_panel(self, panel_id: str) -> None:
         """Stop tracking and pending publishes for a panel."""
         if tracker := self._trackers.pop(panel_id, None):
             tracker()
-        if pending := self._pending.pop(panel_id, None):
-            pending()
+        for job in (f"climate:{panel_id}", f"music:{panel_id}"):
+            if pending := self._pending.pop(job, None):
+                pending()
         self._zones.pop(panel_id, None)
+        self._players.pop(panel_id, None)
+
+    # ---- Publishing -----------------------------------------------------
 
     @callback
-    def _schedule_publish(self, panel_id: str) -> None:
+    def _schedule(self, job: str, publish: Callable[[], Awaitable[None]]) -> None:
         """Merge changes within a short window into one publish."""
-        if panel_id in self._pending:
+        if job in self._pending:
             return
 
-        async def publish(_now: Any) -> None:
-            self._pending.pop(panel_id, None)
-            await self._publish_climate(panel_id)
+        async def run(_now: Any) -> None:
+            self._pending.pop(job, None)
+            await publish()
 
-        self._pending[panel_id] = async_call_later(self.hass, COALESCE_SECONDS, publish)
+        self._pending[job] = async_call_later(self.hass, COALESCE_SECONDS, run)
+
+    async def _publish_if_changed(self, topic: str, model: dict[str, Any]) -> None:
+        """Publish a retained view model unless it equals the last one sent."""
+        payload = json.dumps(model, separators=(",", ":"), sort_keys=True)
+        if self._published.get(topic) == payload:
+            return
+        self._published[topic] = payload
+        await mqtt.async_publish(self.hass, topic, payload, qos=1, retain=True)
 
     async def _publish_climate(self, panel_id: str) -> None:
-        """Publish the climate view model if it changed."""
+        """Publish a panel's climate view model."""
         panel = self.panels.get(panel_id)
         if panel is None or PAGE_CLIMATE not in panel.pages:
             return
-        payload = json.dumps(
-            climate.build(self.hass, self._zones.get(panel_id, [])),
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        if self._published.get(panel_id) == payload:
-            return
-        self._published[panel_id] = payload
-        await mqtt.async_publish(
-            self.hass,
+        await self._publish_if_changed(
             self.topics.state(panel_id, PAGE_CLIMATE),
-            payload,
-            qos=1,
-            retain=True,
+            climate.build(self.hass, self._zones.get(panel_id, [])),
         )
+
+    async def _publish_music(self, panel_id: str) -> None:
+        """Publish the players a panel offers."""
+        panel = self.panels.get(panel_id)
+        if panel is None or PAGE_MUSIC not in panel.pages:
+            return
+        await self._publish_if_changed(
+            self.topics.state(panel_id, PAGE_MUSIC),
+            music.build_panel(self.hass, self._players.get(panel_id, [])),
+        )
+
+    async def _publish_player(self, entity_id: str) -> None:
+        """Publish the shared state of one media player."""
+        if entity_id not in self._shared_players:
+            return
+        await self._publish_if_changed(
+            self.topics.shared_player(opaque_key(entity_id)),
+            music.build_player(self.hass, entity_id),
+        )
+
+    async def _clear_player(self, entity_id: str) -> None:
+        """Clear the retained state of a player no panel offers any more."""
+        if entity_id in self._shared_players:
+            return
+        topic = self.topics.shared_player(opaque_key(entity_id))
+        if self._published.pop(topic, None) is not None:
+            await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
+
+    async def _handle_library_interval(self, _now: Any) -> None:
+        """Refresh the music library periodically."""
+        await self._publish_library()
+
+    async def _publish_library(self) -> None:
+        """Fetch the music library and publish it for all panels."""
+        if not any(PAGE_MUSIC in panel.pages for panel in self.panels.values()):
+            return
+        await self._publish_if_changed(
+            self.topics.shared_library, await self.library.async_refresh()
+        )
+
+    # ---- Registry and storage -------------------------------------------
 
     def _register_device(self, panel: Panel) -> None:
         """Create or update the panel's device registry entry."""

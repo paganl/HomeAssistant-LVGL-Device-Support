@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 from typing import Any
 
 import voluptuous as vol
@@ -33,19 +32,16 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import device_registry as dr, entity_registry as er
 
 from ..const import MAX_CLIMATE_ZONES, PANEL_LABEL
+from .common import CommandError, opaque_key
 
 ACTION_SET_TARGET = "set_target"
 ACTION_SET_MODE = "set_mode"
 ACTION_SET_PRESET = "set_preset"
 
 
-class CommandError(Exception):
-    """A command was rejected; the message is the error code sent to the panel."""
-
-
 def zone_key(entity_id: str) -> str:
     """Return the opaque key a panel uses for a zone instead of an entity ID."""
-    return hashlib.sha1(entity_id.encode(), usedforsecurity=False).hexdigest()[:8]
+    return opaque_key(entity_id)
 
 
 def _climate_entities(entries: list[er.RegistryEntry]) -> list[str]:

@@ -1,0 +1,231 @@
+"""The music page: Music Assistant players, library and commands."""
+
+from __future__ import annotations
+
+import logging
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.components.media_player import (
+    ATTR_MEDIA_ALBUM_NAME,
+    ATTR_MEDIA_ARTIST,
+    ATTR_MEDIA_DURATION,
+    ATTR_MEDIA_POSITION,
+    ATTR_MEDIA_POSITION_UPDATED_AT,
+    ATTR_MEDIA_TITLE,
+    ATTR_MEDIA_VOLUME_LEVEL,
+    ATTR_MEDIA_VOLUME_MUTED,
+    DOMAIN as MEDIA_PLAYER_DOMAIN,
+)
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_MEDIA_NEXT_TRACK,
+    SERVICE_MEDIA_PAUSE,
+    SERVICE_MEDIA_PLAY,
+    SERVICE_MEDIA_PREVIOUS_TRACK,
+    SERVICE_VOLUME_MUTE,
+    SERVICE_VOLUME_SET,
+    STATE_PAUSED,
+    STATE_PLAYING,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
+
+from ..const import MAX_MUSIC_PLAYERS, MUSIC_ASSISTANT_DOMAIN, MUSIC_LIBRARY_LIMIT
+from .common import CommandError, entity_area, opaque_key
+
+_LOGGER = logging.getLogger(__name__)
+
+SERVICE_GET_LIBRARY = "get_library"
+SERVICE_PLAY_MEDIA = "play_media"
+
+ACTION_REFRESH_LIBRARY = "refresh_library"
+ACTION_PLAY_ITEM = "play_item"
+ACTION_SET_VOLUME = "set_volume"
+ACTION_MUTE = "mute"
+SIMPLE_ACTIONS = {
+    "play": SERVICE_MEDIA_PLAY,
+    "pause": SERVICE_MEDIA_PAUSE,
+    "next": SERVICE_MEDIA_NEXT_TRACK,
+    "previous": SERVICE_MEDIA_PREVIOUS_TRACK,
+}
+
+# The tabs of the browse view, and the library queries that fill each one.
+LIBRARY_TABS: dict[str, list[tuple[str, bool]]] = {
+    "favourites": [("playlist", True), ("radio", True), ("album", True)],
+    "playlists": [("playlist", False)],
+    "radio": [("radio", False)],
+}
+
+
+def resolve(hass: HomeAssistant, area_id: str | None) -> list[str]:
+    """Return the Music Assistant players for a panel, its own area first."""
+    entries = [
+        entry
+        for entry in er.async_get(hass).entities.values()
+        if entry.domain == MEDIA_PLAYER_DOMAIN
+        and entry.platform == MUSIC_ASSISTANT_DOMAIN
+        and entry.disabled_by is None
+    ]
+    entries.sort(
+        key=lambda entry: (
+            area_id is None or entity_area(hass, entry) != area_id,
+            entry.entity_id,
+        )
+    )
+    return [entry.entity_id for entry in entries[:MAX_MUSIC_PLAYERS]]
+
+
+def build_panel(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, Any]:
+    """Build a panel's music view model: which players it offers, in order."""
+    players = []
+    for entity_id in entity_ids:
+        state = hass.states.get(entity_id)
+        players.append(
+            {"key": opaque_key(entity_id), "name": state.name if state else entity_id}
+        )
+    return {"players": players}
+
+
+def build_player(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    """Build the shared state of one player."""
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return {"available": False}
+    attrs = state.attributes
+    updated_at = attrs.get(ATTR_MEDIA_POSITION_UPDATED_AT)
+    volume = attrs.get(ATTR_MEDIA_VOLUME_LEVEL)
+    return {
+        "available": True,
+        "state": state.state
+        if state.state in (STATE_PLAYING, STATE_PAUSED)
+        else "idle",
+        "title": attrs.get(ATTR_MEDIA_TITLE),
+        "artist": attrs.get(ATTR_MEDIA_ARTIST),
+        "album": attrs.get(ATTR_MEDIA_ALBUM_NAME),
+        "duration": attrs.get(ATTR_MEDIA_DURATION),
+        "position": attrs.get(ATTR_MEDIA_POSITION),
+        "position_at": int(updated_at.timestamp()) if updated_at else None,
+        "volume": round(volume * 100) if volume is not None else None,
+        "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
+    }
+
+
+class MusicLibrary:
+    """Favourites, playlists and radio stations fetched from Music Assistant."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        """Initialise an empty library."""
+        self.hass = hass
+        self._uris: dict[str, tuple[str, str]] = {}
+
+    def uri_for(self, key: str) -> tuple[str, str] | None:
+        """Return the (URI, media type) behind an item key."""
+        return self._uris.get(key)
+
+    async def async_refresh(self) -> dict[str, Any]:
+        """Fetch the library and return its view model."""
+        model: dict[str, Any] = {tab: [] for tab in LIBRARY_TABS}
+        entries = [
+            entry
+            for entry in self.hass.config_entries.async_entries(MUSIC_ASSISTANT_DOMAIN)
+            if entry.state is ConfigEntryState.LOADED
+        ]
+        if not entries:
+            return model
+        uris: dict[str, tuple[str, str]] = {}
+        for tab, queries in LIBRARY_TABS.items():
+            for media_type, favourite in queries:
+                for item in await self._async_query(
+                    entries[0].entry_id, media_type, favourite
+                ):
+                    key = opaque_key(item["uri"])
+                    if key in uris and any(i["key"] == key for i in model[tab]):
+                        continue
+                    uris[key] = (item["uri"], media_type)
+                    model[tab].append(
+                        {"key": key, "name": item["name"], "kind": media_type}
+                    )
+            del model[tab][MUSIC_LIBRARY_LIMIT:]
+        self._uris = uris
+        return model
+
+    async def _async_query(
+        self, entry_id: str, media_type: str, favourite: bool
+    ) -> list[dict[str, str]]:
+        """Run one library query and return its usable items."""
+        try:
+            response = await self.hass.services.async_call(
+                MUSIC_ASSISTANT_DOMAIN,
+                SERVICE_GET_LIBRARY,
+                {
+                    "config_entry_id": entry_id,
+                    "media_type": media_type,
+                    "favorite": favourite,
+                    "limit": MUSIC_LIBRARY_LIMIT,
+                    "order_by": "name",
+                },
+                blocking=True,
+                return_response=True,
+            )
+        except (HomeAssistantError, vol.Invalid) as err:
+            _LOGGER.warning("Could not read the %s library: %s", media_type, err)
+            return []
+        items = (response or {}).get("items")
+        return [
+            {"uri": item["uri"], "name": item["name"]}
+            for item in (items if isinstance(items, list) else [])
+            if isinstance(item, dict)
+            and isinstance(item.get("uri"), str)
+            and isinstance(item.get("name"), str)
+        ]
+
+
+async def async_handle_command(
+    hass: HomeAssistant,
+    entity_ids: list[str],
+    library: MusicLibrary,
+    command: dict[str, Any],
+) -> None:
+    """Validate a music intent against the panel's players and carry it out."""
+    entity_id = next(
+        (eid for eid in entity_ids if opaque_key(eid) == command.get("key")), None
+    )
+    if entity_id is None:
+        raise CommandError("unknown_key")
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        raise CommandError("unavailable")
+
+    action = command.get("action")
+    value = command.get("value")
+    domain = MEDIA_PLAYER_DOMAIN
+    data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
+
+    if action in SIMPLE_ACTIONS:
+        service = SIMPLE_ACTIONS[action]
+    elif action == ACTION_SET_VOLUME:
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise CommandError("invalid_value")
+        if not 0 <= value <= 100:
+            raise CommandError("out_of_range")
+        service, data[ATTR_MEDIA_VOLUME_LEVEL] = SERVICE_VOLUME_SET, value / 100
+    elif action == ACTION_MUTE:
+        if not isinstance(value, bool):
+            raise CommandError("invalid_value")
+        service, data[ATTR_MEDIA_VOLUME_MUTED] = SERVICE_VOLUME_MUTE, value
+    elif action == ACTION_PLAY_ITEM:
+        item = library.uri_for(value) if isinstance(value, str) else None
+        if item is None:
+            raise CommandError("unknown_item")
+        domain, service = MUSIC_ASSISTANT_DOMAIN, SERVICE_PLAY_MEDIA
+        data["media_id"], data["media_type"] = item
+    else:
+        raise CommandError("unknown_action")
+
+    await hass.services.async_call(domain, service, data, blocking=True)

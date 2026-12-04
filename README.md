@@ -22,7 +22,7 @@ Early development. This release contains the foundation of the hub:
 
 ## Prerequisites
 
-- Home Assistant 2025.1 or later.
+- Home Assistant 2025.4 or later.
 - The [MQTT integration](https://www.home-assistant.io/integrations/mqtt/) set up and connected to a broker.
 
 ## Installation
