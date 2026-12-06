@@ -65,12 +65,14 @@ static lv_obj_t *plain(lv_obj_t *parent, int width, int height)
     return obj;
 }
 
-static void format_temp(char *dest, size_t size, double value)
+/* Current conditions show one decimal; the hourly forecast, which has less
+ * room, shows whole degrees. */
+static void format_temp(char *dest, size_t size, double value, int decimals)
 {
     if (isnan(value)) {
         snprintf(dest, size, "--");
     } else {
-        snprintf(dest, size, "%.0f\xC2\xB0", value);
+        snprintf(dest, size, "%.*f\xC2\xB0", decimals, value);
     }
 }
 
@@ -91,7 +93,7 @@ static void rebuild_status(void)
     lv_obj_t *icon = weather_icon_create(status_box, 30, weather.condition, weather.is_day, UI_COLOR_BG);
     lv_obj_align(icon, LV_ALIGN_LEFT_MID, 0, 0);
     char text[16];
-    format_temp(text, sizeof(text), weather.temp);
+    format_temp(text, sizeof(text), weather.temp, 1);
     lv_obj_align(label(status_box, text, &lv_font_montserrat_20, UI_COLOR_TEXT), LV_ALIGN_LEFT_MID,
                  38, 0);
 }
@@ -164,7 +166,7 @@ static void build_rain(lv_obj_t *parent, int width)
         lv_obj_set_pos(when, x - lv_obj_get_width(when) / 2, 24 + RAIN_BAR_HEIGHT);
 
         if (!isnan(hour->temp)) {
-            format_temp(text, sizeof(text), hour->temp);
+            format_temp(text, sizeof(text), hour->temp, 0);
             lv_obj_t *temp = label(box, text, &lv_font_montserrat_16, UI_COLOR_TEXT);
             lv_obj_update_layout(temp);
             lv_obj_set_pos(temp, x - lv_obj_get_width(temp) / 2, 42 + RAIN_BAR_HEIGHT);
@@ -185,7 +187,7 @@ static void rebuild_idle_weather(void)
                  LV_ALIGN_TOP_LEFT, -8, -14);
 
     char text[48];
-    format_temp(text, sizeof(text), weather.temp);
+    format_temp(text, sizeof(text), weather.temp, 1);
     lv_obj_align(label(idle_weather, text, &lv_font_montserrat_48, UI_COLOR_TEXT),
                  LV_ALIGN_TOP_RIGHT, 0, 4);
     lv_obj_align(label(idle_weather, tr_key(weather.condition), &lv_font_montserrat_20,
@@ -193,8 +195,8 @@ static void rebuild_idle_weather(void)
                  LV_ALIGN_TOP_RIGHT, 0, 64);
     if (!isnan(weather.high) && !isnan(weather.low)) {
         char high[12], low[12];
-        format_temp(high, sizeof(high), weather.high);
-        format_temp(low, sizeof(low), weather.low);
+        format_temp(high, sizeof(high), weather.high, 1);
+        format_temp(low, sizeof(low), weather.low, 1);
         snprintf(text, sizeof(text), LV_SYMBOL_UP " %s   " LV_SYMBOL_DOWN " %s", high, low);
         lv_obj_align(label(idle_weather, text, &lv_font_montserrat_16, UI_COLOR_MUTED),
                      LV_ALIGN_TOP_RIGHT, 0, 94);
