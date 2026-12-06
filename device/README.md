@@ -16,7 +16,7 @@ The Raspberry Pi runs the same SDL program as the simulator, full screen and wit
 ## What works
 
 - The common frame: clock, connection state, swipeable pages with page dots.
-- The climate page: the panel's own room with target controls, plus up to three other zones.
+- The climate page: one zone on a dial that fills to the target, with a dot for the temperature now, humidity, and plus and minus. Up to three other zones are tiles; tap a tile to put that zone on the dial and control it. The ring glows while a zone is heating or cooling.
 - The music page: choose a player, browse favourites, playlists and radio, and control what is playing. The equaliser is decoration and moves only while music plays.
 - The lights page: one room at a time with a room switcher, scene buttons and all off. Tap toggles a light; press and hold opens brightness, warmth and colour.
 - The energy page: solar, grid, battery and home joined by lines, with today's totals and live power, in the layout of Home Assistant's energy distribution card.
