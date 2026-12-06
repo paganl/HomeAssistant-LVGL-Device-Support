@@ -15,7 +15,7 @@
 #define EQ_REST 10
 
 typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS } view_t;
-typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_COUNT } tab_t;
+typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_AUDIOBOOKS, TAB_COUNT } tab_t;
 typedef enum { PLAY_IDLE, PLAY_PAUSED, PLAY_PLAYING } play_state_t;
 
 typedef struct {
@@ -39,8 +39,10 @@ typedef struct {
     char kind[12];
 } item_t;
 
-static const char *const TAB_NAMES[TAB_COUNT] = {"favourites", "playlists", "radio"};
-static const str_id_t TAB_TITLES[TAB_COUNT] = {STR_FAVOURITES, STR_PLAYLISTS, STR_RADIO};
+static const char *const TAB_NAMES[TAB_COUNT] = {"favourites", "playlists", "radio",
+                                                 "audiobooks"};
+static const str_id_t TAB_TITLES[TAB_COUNT] = {STR_FAVOURITES, STR_PLAYLISTS, STR_RADIO,
+                                               STR_AUDIOBOOKS};
 
 static player_t players[MAX_PLAYERS];
 static int player_count;
@@ -484,6 +486,9 @@ static const char *kind_symbol(const char *kind)
     if (strcmp(kind, "radio") == 0) {
         return LV_SYMBOL_AUDIO;
     }
+    if (strcmp(kind, "audiobook") == 0) {
+        return LV_SYMBOL_FILE;
+    }
     return strcmp(kind, "album") == 0 ? LV_SYMBOL_IMAGE : LV_SYMBOL_LIST;
 }
 
@@ -497,7 +502,7 @@ static void build_browse(int width, int height)
         lv_obj_t *tab_button =
             button(root, tr(TAB_TITLES[i]), &lv_font_montserrat_16, LV_SIZE_CONTENT, 48,
                    i == (int)tab ? UI_COLOR_ACCENT : UI_COLOR_CARD, tab_clicked, i);
-        lv_obj_set_style_pad_hor(tab_button, 22, 0);
+        lv_obj_set_style_pad_hor(tab_button, 18, 0);
         lv_obj_set_pos(tab_button, x, 8);
         lv_obj_update_layout(tab_button);
         x += lv_obj_get_width(tab_button) + 10;

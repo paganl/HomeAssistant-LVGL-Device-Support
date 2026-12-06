@@ -59,6 +59,11 @@ LIBRARY = {
     ("radio", False): [{"name": "Radio 1", "uri": "library://radio/7"}],
     ("radio", True): [{"name": "Radio 1", "uri": "library://radio/7"}],
     ("album", True): [{"name": "Kind of Blue", "uri": "library://album/3"}, {"bad": 1}],
+    ("audiobook", False): [
+        {"name": "Dune", "uri": "audible://audiobook/B1"},
+        {"name": "Emma", "uri": "audible://audiobook/B2"},
+    ],
+    ("audiobook", True): [{"name": "Dune", "uri": "audible://audiobook/B1"}],
 }
 
 
@@ -238,8 +243,10 @@ async def test_library(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
         ("Dinner", "playlist"),
         ("Radio 1", "radio"),
         ("Kind of Blue", "album"),
+        ("Dune", "audiobook"),
     ]
-    assert "library://" not in json.dumps(library)
+    assert [item["name"] for item in library["audiobooks"]] == ["Dune", "Emma"]
+    assert "://" not in json.dumps(library)
     assert all(call.data["config_entry_id"] == "ma1" for call in calls)
 
     count = len(calls)
@@ -256,6 +263,7 @@ async def test_library_without_music_assistant(
         "favourites": [],
         "playlists": [],
         "radio": [],
+        "audiobooks": [],
     }
 
 
