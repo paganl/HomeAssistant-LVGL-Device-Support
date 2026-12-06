@@ -142,7 +142,7 @@
           "data_description": {
             "climate": "Maximaal vier, in de getoonde volgorde. De eerste wordt groot weergegeven.",
             "players": "Maximaal acht, in de getoonde volgorde. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen.",
-            "light_areas": "Maximaal acht kamers, in de getoonde volgorde.",
+            "light_areas": "Alleen lampen met een label met de naam van de ID van dit paneel worden getoond. Kies hier kamers om te beperken en te ordenen in welke kamers ze verschijnen.",
             "favourite_lights": "Samen getoond als de kamer Favorieten, in welke kamer ze ook staan.",
             "idle_seconds": "Seconden zonder aanraking voordat het klok- en weerscherm verschijnt. Bij 0 blijven de pagina's staan.",
             "sleep_seconds": "Seconden op het klok- en weerscherm voordat het scherm uitgaat. Bij 0 gaat het nooit uit.",

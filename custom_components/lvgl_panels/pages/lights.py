@@ -27,13 +27,17 @@ from homeassistant.const import (
     STATE_UNKNOWN,
 )
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    entity_registry as er,
+    label_registry as lr,
+)
+from homeassistant.util import slugify
 
 from ..const import (
     MAX_LIGHT_ROOMS,
     MAX_LIGHTS_PER_ROOM,
     MAX_SCENES_PER_ROOM,
-    PANEL_LABEL,
 )
 from .common import CommandError, entity_area, opaque_key
 
@@ -45,8 +49,8 @@ COLOR_MODES = {
     ColorMode.XY,
 }
 
-# A virtual room holding every light or scene with the panel label, whichever
-# real room it is in. It lets a panel reach lights across rooms on one screen.
+# A virtual room for lights and scenes that belong to no real room: those
+# chosen as favourites in the panel's settings, and labelled ones with no area.
 FAVOURITES_ID = "__favourites__"
 
 ACTION_TOGGLE = "toggle"
@@ -59,17 +63,27 @@ ACTION_ALL_OFF = "all_off"
 
 @dataclass(slots=True)
 class Room:
-    """An area with lights, as offered to panels."""
+    """An area with the lights one panel offers in it."""
 
     area_id: str
     name: str
+    panel_id: str = ""
     lights: list[str] = field(default_factory=list)
     scenes: list[str] = field(default_factory=list)
 
     @property
+    def uid(self) -> str:
+        """Return what identifies this room's state: the area and the panel.
+
+        Two panels can offer different lights in the same area, so a room's
+        state belongs to one panel.
+        """
+        return f"{self.area_id}:{self.panel_id}"
+
+    @property
     def key(self) -> str:
-        """Return the opaque key panels use for this room."""
-        return opaque_key(f"area:{self.area_id}")
+        """Return the opaque key the panel uses for this room."""
+        return opaque_key(f"area:{self.uid}")
 
     @property
     def kind(self) -> str:
@@ -77,22 +91,39 @@ class Room:
         return "favourites" if self.area_id == FAVOURITES_ID else "room"
 
 
+def panel_labels(hass: HomeAssistant, panel_id: str) -> set[str]:
+    """Return the IDs of the labels that name a panel.
+
+    A label names a panel when its name is the panel's ID. Case, spaces and
+    punctuation are ignored, so `sim-0001` matches a label named `SIM 0001`.
+    """
+    wanted = slugify(panel_id)
+    return {
+        label.label_id
+        for label in lr.async_get(hass).labels.values()
+        if slugify(label.name) == wanted
+    }
+
+
 def resolve(
     hass: HomeAssistant,
+    panel_id: str,
     area_id: str | None,
     areas: list[str] | None = None,
     favourite_ids: list[str] | None = None,
 ) -> list[Room]:
     """Return the rooms a panel offers.
 
-    The panel's own room comes first, then the favourites (lights and scenes
-    with the panel label, from any room), then every other room with lights.
-    Rooms chosen in the panel's settings replace that list, in the order
-    chosen; favourites chosen there replace the labelled ones.
+    Only lights and scenes carrying a label named after the panel are
+    offered, grouped by room: the panel's own room first, then the others by
+    name. Rooms chosen in the panel's settings limit and order that list.
+    Favourites chosen in the settings, and labelled lights that are in no
+    room, form a favourites room.
     """
     area_reg = ar.async_get(hass)
+    labels = panel_labels(hass, panel_id)
     rooms: dict[str, Room] = {}
-    favourites = Room(FAVOURITES_ID, "")
+    favourites = Room(FAVOURITES_ID, "", panel_id)
     for entry in er.async_get(hass).entities.values():
         if (
             entry.domain not in (LIGHT_DOMAIN, SCENE_DOMAIN)
@@ -101,25 +132,22 @@ def resolve(
             or entry.entity_category is not None
         ):
             continue
-        if (
-            entry.entity_id in favourite_ids
-            if favourite_ids
-            else PANEL_LABEL in entry.labels
-        ):
-            target = (
-                favourites.lights if entry.domain == LIGHT_DOMAIN else favourites.scenes
+        targets: list[Room] = []
+        if favourite_ids and entry.entity_id in favourite_ids:
+            targets.append(favourites)
+        if labels & entry.labels:
+            entity_area_id = entity_area(hass, entry)
+            area = area_reg.async_get_area(entity_area_id) if entity_area_id else None
+            if area is not None:
+                targets.append(
+                    rooms.setdefault(area.id, Room(area.id, area.name, panel_id))
+                )
+            elif not targets:
+                targets.append(favourites)
+        for room in targets:
+            (room.lights if entry.domain == LIGHT_DOMAIN else room.scenes).append(
+                entry.entity_id
             )
-            target.append(entry.entity_id)
-        entity_area_id = entity_area(hass, entry)
-        if (
-            entity_area_id is None
-            or (area := area_reg.async_get_area(entity_area_id)) is None
-        ):
-            continue
-        room = rooms.setdefault(entity_area_id, Room(entity_area_id, area.name))
-        (room.lights if entry.domain == LIGHT_DOMAIN else room.scenes).append(
-            entry.entity_id
-        )
     if areas:
         ordered = [rooms[a] for a in areas if a in rooms and rooms[a].lights]
     else:

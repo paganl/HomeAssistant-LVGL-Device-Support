@@ -142,7 +142,7 @@
           "data_description": {
             "climate": "Up to four, in the order shown. The first is shown large.",
             "players": "Up to eight, in the order shown. Use Music Assistant players to be able to browse and play the library.",
-            "light_areas": "Up to eight rooms, in the order shown.",
+            "light_areas": "Only lights with a label named after this panel's ID are shown. Choose rooms here to limit and order the rooms they appear in.",
             "favourite_lights": "Shown together as a Favourites room, whichever rooms they are in.",
             "idle_seconds": "Seconds without touch before the clock and weather screen appears. 0 keeps the pages on screen.",
             "sleep_seconds": "Seconds on the clock and weather screen before the screen turns off. 0 never turns it off.",

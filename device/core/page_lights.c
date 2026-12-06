@@ -445,7 +445,13 @@ static void rebuild(void)
     preview = NULL;
     int width = lv_obj_get_width(root), height = lv_obj_get_height(root) - 24;
     if (current() == NULL) {
-        lv_obj_center(ui_label(root, tr(STR_NO_LIGHTS), &lv_font_montserrat_20, UI_COLOR_MUTED));
+        char hint[160];
+        snprintf(hint, sizeof(hint), tr(STR_NO_LIGHTS), panel_id());
+        lv_obj_t *label = ui_label(root, hint, &lv_font_montserrat_20, UI_COLOR_MUTED);
+        lv_obj_set_width(label, width - 80);
+        lv_label_set_long_mode(label, LV_LABEL_LONG_MODE_WRAP);
+        lv_obj_set_style_text_align(label, LV_TEXT_ALIGN_CENTER, 0);
+        lv_obj_center(label);
     } else if (view == VIEW_ROOMS) {
         build_rooms(width, height);
     } else if (view == VIEW_DETAIL) {
