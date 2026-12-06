@@ -310,7 +310,16 @@ async def test_commands_call_services(
         "entity_id": LOUNGE,
         "media_id": "library://radio/7",
         "media_type": "radio",
+        "enqueue": "replace",
     }
+    ack = _published(mqtt_mock, "lvgl/panel/sim-0001/ack")[0]
+    assert ack == {"id": "c1", "ok": True, "message": "Radio 1"}
+
+    # A stream with no title shows the station that was asked for.
+    hass.states.async_set(LOUNGE, "playing", PLAYING | {"media_title": None})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["title"] == "Radio 1"
 
 
 async def test_commands_are_validated(

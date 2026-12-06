@@ -37,7 +37,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
 from ..const import MAX_MUSIC_PLAYERS, MUSIC_ASSISTANT_DOMAIN, MUSIC_LIBRARY_LIMIT
-from .common import CommandError, entity_area, opaque_key
+from .common import CommandDone, CommandError, entity_area, opaque_key
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,8 +100,14 @@ def build_panel(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, Any]:
     return {"players": players}
 
 
-def build_player(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
-    """Build the shared state of one player."""
+def build_player(
+    hass: HomeAssistant, entity_id: str, requested: str | None = None
+) -> dict[str, Any]:
+    """Build the shared state of one player.
+
+    Radio streams often report no title. While something is playing without
+    one, the name of the item last started from a panel is shown instead.
+    """
     state = hass.states.get(entity_id)
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
         return {"available": False}
@@ -113,7 +119,8 @@ def build_player(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
         "state": state.state
         if state.state in (STATE_PLAYING, STATE_PAUSED)
         else "idle",
-        "title": attrs.get(ATTR_MEDIA_TITLE),
+        "title": attrs.get(ATTR_MEDIA_TITLE)
+        or (requested if state.state in (STATE_PLAYING, STATE_PAUSED) else None),
         "artist": attrs.get(ATTR_MEDIA_ARTIST),
         "album": attrs.get(ATTR_MEDIA_ALBUM_NAME),
         "duration": attrs.get(ATTR_MEDIA_DURATION),
@@ -130,10 +137,12 @@ class MusicLibrary:
     def __init__(self, hass: HomeAssistant) -> None:
         """Initialise an empty library."""
         self.hass = hass
-        self._uris: dict[str, tuple[str, str]] = {}
+        self._uris: dict[str, tuple[str, str, str]] = {}
+        # The item last started on each player from a panel, by entity ID.
+        self.requested: dict[str, str] = {}
 
-    def uri_for(self, key: str) -> tuple[str, str] | None:
-        """Return the (URI, media type) behind an item key."""
+    def uri_for(self, key: str) -> tuple[str, str, str] | None:
+        """Return the (URI, media type, name) behind an item key."""
         return self._uris.get(key)
 
     async def async_refresh(self) -> dict[str, Any]:
@@ -146,7 +155,7 @@ class MusicLibrary:
         ]
         if not entries:
             return model
-        uris: dict[str, tuple[str, str]] = {}
+        uris: dict[str, tuple[str, str, str]] = {}
         for tab, queries in LIBRARY_TABS.items():
             for media_type, favourite in queries:
                 for item in await self._async_query(
@@ -155,7 +164,7 @@ class MusicLibrary:
                     key = opaque_key(item["uri"])
                     if key in uris and any(i["key"] == key for i in model[tab]):
                         continue
-                    uris[key] = (item["uri"], media_type)
+                    uris[key] = (item["uri"], media_type, item["name"])
                     model[tab].append(
                         {"key": key, "name": item["name"], "kind": media_type}
                     )
@@ -210,8 +219,11 @@ async def async_handle_command(
     entity_ids: list[str],
     library: MusicLibrary,
     command: dict[str, Any],
-) -> None:
-    """Validate a music intent against the panel's players and carry it out."""
+) -> CommandDone | None:
+    """Validate a music intent against the panel's players and carry it out.
+
+    Returns the name of the item that was started, for the panel to show.
+    """
     entity_id = next(
         (eid for eid in entity_ids if opaque_key(eid) == command.get("key")), None
     )
@@ -242,9 +254,28 @@ async def async_handle_command(
         item = library.uri_for(value) if isinstance(value, str) else None
         if item is None:
             raise CommandError("unknown_item")
-        domain, service = MUSIC_ASSISTANT_DOMAIN, SERVICE_PLAY_MEDIA
-        data["media_id"], data["media_type"] = item
+        uri, media_type, name = item
+        _LOGGER.info("Playing %s %r (%s) on %s", media_type, name, uri, entity_id)
+        # "replace" clears the queue and starts this item now. Left to its
+        # default, Music Assistant may add the item behind what is playing.
+        await hass.services.async_call(
+            MUSIC_ASSISTANT_DOMAIN,
+            SERVICE_PLAY_MEDIA,
+            {
+                ATTR_ENTITY_ID: entity_id,
+                "media_id": uri,
+                "media_type": media_type,
+                "enqueue": "replace",
+            },
+            blocking=True,
+        )
+        library.requested[entity_id] = name
+        return CommandDone(name)
     else:
         raise CommandError("unknown_action")
 
+    if action in ("next", "previous"):
+        # The panel no longer knows what is playing by name.
+        library.requested.pop(entity_id, None)
     await hass.services.async_call(domain, service, data, blocking=True)
+    return None

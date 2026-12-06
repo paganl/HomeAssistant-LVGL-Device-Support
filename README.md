@@ -141,10 +141,16 @@ Intents use `"page":"music"` and the player's key:
 | `play`, `pause`, `next`, `previous` | none |
 | `set_volume` | 0 to 100 |
 | `mute` | `true` or `false` |
-| `play_item` | an item key from the library |
+| `play_item` | an item key from the library. The item replaces the player's queue and starts at once |
 | `refresh_library` | none |
 
+The ack for `play_item` carries the item's name in `message`, and the panel shows it, so you can see which item the hub started. A stream that reports no title shows the name of the item that was started.
+
 Not built yet: album art, filtering playlists by provider, and search.
+
+### Feedback on the panel
+
+Every intent is acknowledged on `<base>/panel/<id>/ack`. The panel shows a short message at the bottom of the screen when an intent is refused or fails (with Home Assistant's own error text where there is one), when no acknowledgement arrives within five seconds, and when it is not connected. The hub also writes each refusal and failure to the Home Assistant log.
 
 ## Lights page
 

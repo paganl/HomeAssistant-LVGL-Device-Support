@@ -23,6 +23,12 @@ class CommandError(Exception):
     """A command was rejected; the message is the error code sent to the panel."""
 
 
+class CommandDone(str):
+    """What a command did, in words the panel can show, for example an item's name."""
+
+    __slots__ = ()
+
+
 def opaque_key(value: str) -> str:
     """Return the short key a panel sees instead of an entity ID or URI."""
     return hashlib.sha1(value.encode(), usedforsecurity=False).hexdigest()[:8]

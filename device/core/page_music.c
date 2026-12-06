@@ -44,6 +44,7 @@ static const str_id_t TAB_TITLES[TAB_COUNT] = {STR_FAVOURITES, STR_PLAYLISTS, ST
 
 static player_t players[MAX_PLAYERS];
 static int player_count;
+static bool players_listed;
 static int selected;
 static item_t items[TAB_COUNT][MAX_ITEMS];
 static int item_count[TAB_COUNT];
@@ -550,6 +551,7 @@ void page_music_set_players(const cJSON *model)
 
     player_count = 0;
     selected = 0;
+    players_listed = true;
     const cJSON *entry;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, "players"))
     {
@@ -584,8 +586,10 @@ void page_music_set_player(const char *key, const cJSON *model)
             player = &players[i];
         }
     }
-    if (player == NULL && player_count < MAX_PLAYERS) {
-        /* State can arrive before the panel's player list; keep it. */
+    if (player == NULL && !players_listed && player_count < MAX_PLAYERS) {
+        /* State can arrive before the panel's player list; keep it until the
+         * list says which players this panel offers. After that, state for
+         * any other player is not for this panel. */
         player = &players[player_count++];
         memset(player, 0, sizeof(*player));
         snprintf(player->key, sizeof(player->key), "%s", key);

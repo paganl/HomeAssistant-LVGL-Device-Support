@@ -29,6 +29,10 @@ void ui_set_pages(const cJSON *pages);
 /* Deliver a view model to the page that owns it. */
 void ui_set_state(const char *page, const cJSON *model);
 
+/* Show a short message at the bottom of the screen for a few seconds: what a
+ * tap did, or why it did not work. */
+void ui_toast(const char *text, bool error);
+
 /* Jump to a page by position (used by the headless renderer). */
 void ui_show_page(int index);
 

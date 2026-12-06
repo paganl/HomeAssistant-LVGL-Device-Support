@@ -45,6 +45,7 @@ typedef struct {
 
 static room_t rooms[MAX_ROOMS];
 static int room_count;
+static bool rooms_listed;
 static int selected;
 static int detail;
 
@@ -492,6 +493,7 @@ void page_lights_set_rooms(const cJSON *model)
 
     room_count = 0;
     selected = 0;
+    rooms_listed = true;
     const cJSON *entry;
     cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, "rooms"))
     {
@@ -544,8 +546,9 @@ void page_lights_set_room(const char *key, const cJSON *model)
             room = &rooms[i];
         }
     }
-    if (room == NULL && room_count < MAX_ROOMS) {
-        /* State can arrive before the panel's room list; keep it. */
+    if (room == NULL && !rooms_listed && room_count < MAX_ROOMS) {
+        /* State can arrive before the panel's room list; keep it until the
+         * list says which rooms this panel offers. */
         room = &rooms[room_count++];
         memset(room, 0, sizeof(*room));
         snprintf(room->key, sizeof(room->key), "%s", key);

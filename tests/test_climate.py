@@ -241,7 +241,7 @@ async def test_failed_service_call_is_reported(
 
     hass.services.async_register("climate", "set_temperature", fail)
     ack = await _command(hass, mqtt_mock, action="set_target", value=21)
-    assert ack == {"id": "c1", "ok": False, "error": "failed"}
+    assert ack == {"id": "c1", "ok": False, "error": "failed", "message": "boom"}
 
 
 async def test_malformed_and_unknown_commands_are_ignored(
