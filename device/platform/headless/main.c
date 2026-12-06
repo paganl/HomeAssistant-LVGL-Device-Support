@@ -74,7 +74,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -86,6 +86,8 @@ int main(int argc, char **argv)
             lights_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--light") == 0) {
             light = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--music-follow") == 0) {
+            follow = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--notify") == 0) {
             notify = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--seconds") == 0) {
@@ -139,6 +141,15 @@ int main(int argc, char **argv)
         ui_toast(LV_SYMBOL_PLAY "  NPO Radio 2", false);
     } else if (toast == 2) {
         ui_toast("No response from Home Assistant", true);
+    }
+    if (follow != 0) {
+        /* The player on show stops and another starts, as when music is
+         * started from another device: the page should follow it. */
+        extern void panel_inject_shared(const char *suffix, const char *payload);
+        panel_inject_shared("media/p1/state", "{\"available\":true,\"state\":\"idle\",\"volume\":40}");
+        panel_inject_shared("media/p2/state",
+                            "{\"available\":true,\"state\":\"playing\",\"title\":\"NPO Radio 2\","
+                            "\"volume\":25}");
     }
     if (notify != 0) {
         /* 1 a car notification, 2 an alert, 3 the list of recent ones. */

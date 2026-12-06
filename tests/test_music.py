@@ -187,6 +187,32 @@ async def test_player_state_is_shared_and_deduplicated(
     assert _published(mqtt_mock, _player_topic(KITCHEN))[-1] == {"available": False}
 
 
+async def test_playback_started_elsewhere(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Playback started outside the panel is published, with a usable title."""
+    await _setup_panel(hass, config_entry)
+    mqtt_mock.async_publish.reset_mock()
+
+    hass.states.async_set(KITCHEN, "buffering", {"friendly_name": "Kitchen"})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
+    assert state["state"] == "playing"
+    assert state["title"] is None
+
+    hass.states.async_set(
+        KITCHEN,
+        "playing",
+        {"friendly_name": "Kitchen", "media_channel": "NPO Radio 2"},
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
+    assert state["state"] == "playing"
+    assert state["title"] == "NPO Radio 2"
+
+
 async def test_dropped_player_is_cleared(
     hass: HomeAssistant, mqtt_mock, config_entry
 ) -> None:
