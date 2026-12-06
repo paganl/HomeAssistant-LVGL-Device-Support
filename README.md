@@ -185,7 +185,7 @@ Intents use `"page":"lights"`:
 
 ![Car page](docs/images/car-en.png)
 
-The page shows the battery level with the charge limit marked, range, status, charging power and when charging finishes, with start and stop. Choose the entity behind each value under the integration's **Configure > Car**. If only a start entity is chosen and it is a switch, stop turns that switch off.
+The page shows the battery level as a ring with the charge limit marked, and a drawing of the car whose battery fills to the same level. When the car is plugged in the charger and cable appear, and while it charges the energy is shown moving along the cable. Below are charging power, the charge limit and when charging finishes, with start and stop. Choose the entity behind each value under the integration's **Configure > Car**. If only a start entity is chosen and it is a switch, stop turns that switch off.
 
 One retained message on `<base>/shared/ev/state` carries `soc_pct`, `range`, `range_unit`, `status`, `plugged`, `charging`, `power_w`, `limit_pct`, `finish_at` (a timestamp) or `finish_min` (minutes left), `can_start` and `can_stop`. Intents use `"page":"ev"` with the action `start` or `stop`.
 
