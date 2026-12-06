@@ -148,6 +148,10 @@ Intents use `"page":"music"` and the player's key:
 
 The ack for `play_item` carries the item's name in `message`, and the panel shows it, so you can see which item the hub started. A stream that reports no title shows the name of the item that was started.
 
+The page follows the music: when a player starts and the one on show is not playing, the panel shows the one that started. This covers music started from the Music Assistant app, a voice assistant or an automation. A player that is playing is never replaced on screen this way; choose another from the player list. The list shows what each player is playing.
+
+A stream with no title shows the station name when the player reports one, else the name of the item started from a panel, else "Playing".
+
 Not built yet: album art, filtering playlists by provider, and search.
 
 ### Feedback on the panel

@@ -10,6 +10,7 @@ import voluptuous as vol
 from homeassistant.components.media_player import (
     ATTR_MEDIA_ALBUM_NAME,
     ATTR_MEDIA_ARTIST,
+    ATTR_MEDIA_CHANNEL,
     ATTR_MEDIA_DURATION,
     ATTR_MEDIA_POSITION,
     ATTR_MEDIA_POSITION_UPDATED_AT,
@@ -27,6 +28,7 @@ from homeassistant.const import (
     SERVICE_MEDIA_PREVIOUS_TRACK,
     SERVICE_VOLUME_MUTE,
     SERVICE_VOLUME_SET,
+    STATE_BUFFERING,
     STATE_PAUSED,
     STATE_PLAYING,
     STATE_UNAVAILABLE,
@@ -106,7 +108,8 @@ def build_player(
     """Build the shared state of one player.
 
     Radio streams often report no title. While something is playing without
-    one, the name of the item last started from a panel is shown instead.
+    one, the station's name is used, or else the name of the item last
+    started from a panel. A player that is buffering counts as playing.
     """
     state = hass.states.get(entity_id)
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -114,13 +117,13 @@ def build_player(
     attrs = state.attributes
     updated_at = attrs.get(ATTR_MEDIA_POSITION_UPDATED_AT)
     volume = attrs.get(ATTR_MEDIA_VOLUME_LEVEL)
+    playing = STATE_PLAYING if state.state == STATE_BUFFERING else state.state
+    active = playing in (STATE_PLAYING, STATE_PAUSED)
     return {
         "available": True,
-        "state": state.state
-        if state.state in (STATE_PLAYING, STATE_PAUSED)
-        else "idle",
+        "state": playing if active else "idle",
         "title": attrs.get(ATTR_MEDIA_TITLE)
-        or (requested if state.state in (STATE_PLAYING, STATE_PAUSED) else None),
+        or ((attrs.get(ATTR_MEDIA_CHANNEL) or requested) if active else None),
         "artist": attrs.get(ATTR_MEDIA_ARTIST),
         "album": attrs.get(ATTR_MEDIA_ALBUM_NAME),
         "duration": attrs.get(ATTR_MEDIA_DURATION),
