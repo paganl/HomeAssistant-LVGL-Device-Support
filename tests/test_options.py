@@ -17,7 +17,11 @@ from custom_components.lvgl_panels.pages import energy
 from custom_components.lvgl_panels.pages.common import opaque_key
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import area_registry as ar, entity_registry as er
+from homeassistant.helpers import (
+    area_registry as ar,
+    entity_registry as er,
+    label_registry as lr,
+)
 from homeassistant.util import dt as dt_util
 
 HELLO = {
@@ -165,6 +169,7 @@ async def test_panel_settings(
     areas = ar.async_get(hass)
     hall, study = areas.async_create("Hall"), areas.async_create("Study")
     entity_reg = er.async_get(hass)
+    label = lr.async_get(hass).async_create("sim-0001").label_id
     for domain, name, area in (
         ("light", "hall", hall),
         ("light", "study", study),
@@ -173,7 +178,9 @@ async def test_panel_settings(
         created = entity_reg.async_get_or_create(
             domain, "test", name, suggested_object_id=name
         )
-        entity_reg.async_update_entity(created.entity_id, area_id=area.id)
+        entity_reg.async_update_entity(
+            created.entity_id, area_id=area.id, labels={label}
+        )
         hass.states.async_set(created.entity_id, "on")
     hass.states.async_set("climate.b", "heat", {"friendly_name": "B"})
     hass.states.async_set("climate.a", "heat", {"friendly_name": "A"})
@@ -217,7 +224,8 @@ async def test_panel_settings(
         ("Study", "room"),
     ]
     favourites = _published(
-        mqtt_mock, f"lvgl/shared/lights/{opaque_key('area:__favourites__')}/state"
+        mqtt_mock,
+        f"lvgl/shared/lights/{opaque_key('area:__favourites__:sim-0001')}/state",
     )[-1]
     assert len(favourites["lights"]) == 2
 

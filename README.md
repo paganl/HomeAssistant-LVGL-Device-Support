@@ -77,8 +77,8 @@ Every panel that connects appears in the list under the integration, with its ow
 | --- | --- | --- |
 | Thermostats | The zones on the climate page, in order | From the panel's area and the label |
 | Music players | The players on the music page, in order | Every Music Assistant player |
-| Rooms on the lights page | The rooms offered, in order | Every room with lights, own room first |
-| Favourite lights and scenes | Shown together as a Favourites room | Lights and scenes with the label |
+| Rooms on the lights page | Which rooms with labelled lights are offered, in order | Every room with labelled lights, own room first |
+| Favourite lights and scenes | Shown together as a Favourites room | None |
 | Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up | 120 |
 | Sleep timer | Seconds on the clock and weather screen before the screen turns off; 0 never | 0 |
 | Brightness by day | Used while the sun is up | 80% |
@@ -154,19 +154,27 @@ Every intent is acknowledged on `<base>/panel/<id>/ack`. The panel shows a short
 
 ## Lights page
 
-The lights page shows one room at a time. It opens on the panel's own room and has a switcher to every other room with lights, so a panel is not limited to the room it hangs in.
+The lights page shows only the lights and scenes you give a label named after the panel. It shows one room at a time, opens on the panel's own room and has a switcher to the other rooms, so a panel is not limited to the room it hangs in.
+
+To add lights to a panel:
+
+1. Find the panel's ID: it is in the name of the panel's device in Home Assistant (for example `sim-0001`), and the panel shows it on the lights page while it has no lights.
+2. In **Settings → Areas, labels & zones → Labels**, create a label with that ID as its name. Case, spaces and punctuation do not matter: `Sim 0001` matches too.
+3. Give the label to each light and scene the panel should show.
+
+A light can carry the labels of several panels. A panel with no labelled lights shows none.
 
 ![Lights page](docs/images/lights-en.png)
 
-- **Rooms:** every Home Assistant area that contains light entities (up to eight rooms, twelve lights and four scenes each). The panel's own area comes first.
-- **Favourites:** give lights or scenes from any rooms the `LVGL panel` label and they appear together as a "Favourites" room, second in the list. Use it for a panel that should control lights across several rooms on one screen.
+- **Rooms:** each Home Assistant area with labelled lights (up to eight rooms, twelve lights and four scenes each). The panel's own area comes first.
+- **Favourites:** lights and scenes chosen as favourites in the panel's settings appear together as a "Favourites" room, second in the list, whether or not they carry the label. Labelled lights that are in no area appear there too.
 - **Tap** a light to toggle it. **Press and hold** a light to open brightness, warmth and, for colour bulbs, colour and colour strength.
 - **Scenes** in the room appear as buttons along the top, next to **All off**.
 
 | Topic | Carries |
 | --- | --- |
 | `<base>/panel/<id>/state/lights` | The rooms this panel offers, in order: `{"rooms":[{"key","name","kind"}]}` |
-| `<base>/shared/lights/<room key>/state` | One room's lights and scenes, published once for all panels |
+| `<base>/shared/lights/<room key>/state` | One room's lights and scenes, as offered to one panel. The room key is different for each panel |
 
 Each light carries `key`, `name`, `available`, `on`, `brightness` (1 to 100), `supports` (`brightness`, `color_temp`, `color`), `color_temp`, `min_temp`, `max_temp` (kelvin) and `hs`.
 

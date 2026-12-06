@@ -22,7 +22,13 @@ static uint32_t sent_at;
 
 static bool demo;
 
+static uint32_t ack_timeout;
+static char own_id[64];
+
+/* Most intents are answered at once. Starting music is answered only when the
+ * player has started, and a radio stream can take a while to connect. */
 #define ACK_TIMEOUT_MS 5000
+#define ACK_TIMEOUT_SLOW_MS 30000
 
 static void check_ack(lv_timer_t *timer);
 
@@ -36,10 +42,16 @@ void panel_init(const panel_info_t *panel_info, const panel_transport_t *panel_t
     info = panel_info;
     transport = panel_transport;
     snprintf(prefix, sizeof(prefix), "%s/panel/%s", info->base_topic, info->panel_id);
+    snprintf(own_id, sizeof(own_id), "%s", info->panel_id);
     snprintf(shared_prefix, sizeof(shared_prefix), "%s/shared", info->base_topic);
     topic(status_topic, sizeof(status_topic), "status");
     ui_init(info->width, info->height);
     lv_timer_create(check_ack, 1000, NULL);
+}
+
+const char *panel_id(void)
+{
+    return own_id;
 }
 
 const char *panel_status_topic(void)
@@ -224,7 +236,7 @@ static void handle_ack(const cJSON *ack)
 static void check_ack(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
-    if (awaiting_ack && lv_tick_elaps(sent_at) > ACK_TIMEOUT_MS) {
+    if (awaiting_ack && lv_tick_elaps(sent_at) > ack_timeout) {
         awaiting_ack = false;
         ui_toast(tr(STR_ERR_NO_RESPONSE), true);
     }
@@ -307,6 +319,7 @@ void panel_send_command(const char *page, const char *action, const char *key,
     /* Sample data has no hub behind it, so there is no reply to wait for. */
     awaiting_ack = !demo;
     sent_at = lv_tick_get();
+    ack_timeout = strcmp(page, "music") == 0 ? ACK_TIMEOUT_SLOW_MS : ACK_TIMEOUT_MS;
     snprintf(payload, sizeof(payload),
              "{\"id\":\"c%u\",\"page\":\"%s\",\"action\":\"%s\",\"key\":\"%s\",\"value\":%s}",
              ++command_counter, page, action, key, value_json);

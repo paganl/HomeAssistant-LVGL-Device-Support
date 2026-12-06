@@ -20,6 +20,7 @@ from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
+    label_registry as lr,
 )
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
@@ -145,6 +146,7 @@ class PanelHub:
             ar.EVENT_AREA_REGISTRY_UPDATED,
             dr.EVENT_DEVICE_REGISTRY_UPDATED,
             er.EVENT_ENTITY_REGISTRY_UPDATED,
+            lr.EVENT_LABEL_REGISTRY_UPDATED,
         ):
             self._unsubscribers.append(
                 self.hass.bus.async_listen(event_type, self._handle_registry_update)
@@ -462,10 +464,11 @@ class PanelHub:
             )
         self._players[panel_id] = players
         self._update_shared_players()
-        previous_rooms = {room.area_id for room in self._rooms.get(panel_id, [])}
+        previous_rooms = {room.uid for room in self._rooms.get(panel_id, [])}
         self._rooms[panel_id] = (
             lights.resolve(
                 self.hass,
+                panel_id,
                 area_id,
                 settings.get(CONF_LIGHT_AREAS),
                 settings.get(CONF_FAVOURITE_LIGHTS),
@@ -475,11 +478,11 @@ class PanelHub:
         )
         self._update_shared_rooms()
         for room in self._rooms[panel_id]:
-            if room.area_id not in previous_rooms:
+            if room.uid not in previous_rooms:
                 self._resend(
                     self.topics.shared_room(room.key),
-                    f"room:{room.area_id}",
-                    lambda aid=room.area_id: self._publish_room(aid),
+                    f"room:{room.uid}",
+                    lambda uid=room.uid: self._publish_room(uid),
                 )
 
         self._schedule(f"climate:{panel_id}", lambda: self._publish_climate(panel_id))
@@ -491,40 +494,37 @@ class PanelHub:
     def _update_shared_rooms(self) -> None:
         """Track the lights of every room offered to panels; clear dropped rooms."""
         wanted = {
-            room.area_id: room
+            room.uid: room
             for panel_id, rooms in self._rooms.items()
             if panel_id in self.panels
             for room in rooms
         }
-        for area_id in self._shared_rooms.keys() - wanted.keys():
-            key = self._shared_rooms[area_id].key
+        for uid in self._shared_rooms.keys() - wanted.keys():
+            key = self._shared_rooms[uid].key
             self._schedule(
-                f"clear-room:{area_id}",
-                lambda aid=area_id, k=key: self._clear_room(aid, k),
+                f"clear-room:{uid}",
+                lambda uid=uid, k=key: self._clear_room(uid, k),
             )
         if self._light_tracker is not None:
             self._light_tracker()
             self._light_tracker = None
         self._shared_rooms = wanted
-        room_of = {
-            entity_id: area_id
-            for area_id, room in wanted.items()
-            for entity_id in room.lights
-        }
+        rooms_of: dict[str, list[str]] = {}
+        for uid, room in wanted.items():
+            for entity_id in room.lights:
+                rooms_of.setdefault(entity_id, []).append(uid)
 
         @callback
         def light_changed(event: Event[Any]) -> None:
-            area_id = room_of[event.data["entity_id"]]
-            self._schedule(f"room:{area_id}", lambda: self._publish_room(area_id))
+            for uid in rooms_of[event.data["entity_id"]]:
+                self._schedule(f"room:{uid}", lambda uid=uid: self._publish_room(uid))
 
-        if room_of:
+        if rooms_of:
             self._light_tracker = async_track_state_change_event(
-                self.hass, sorted(room_of), light_changed
+                self.hass, sorted(rooms_of), light_changed
             )
-        for area_id in wanted:
-            self._schedule(
-                f"room:{area_id}", lambda aid=area_id: self._publish_room(aid)
-            )
+        for uid in wanted:
+            self._schedule(f"room:{uid}", lambda uid=uid: self._publish_room(uid))
 
     @callback
     def _update_shared_players(self) -> None:
@@ -657,17 +657,17 @@ class PanelHub:
             lights.build_panel(self._rooms.get(panel_id, [])),
         )
 
-    async def _publish_room(self, area_id: str) -> None:
-        """Publish the shared state of one room's lights."""
-        if (room := self._shared_rooms.get(area_id)) is None:
+    async def _publish_room(self, uid: str) -> None:
+        """Publish the state of one room's lights."""
+        if (room := self._shared_rooms.get(uid)) is None:
             return
         await self._publish_if_changed(
             self.topics.shared_room(room.key), lights.build_room(self.hass, room)
         )
 
-    async def _clear_room(self, area_id: str, room_key: str) -> None:
+    async def _clear_room(self, uid: str, room_key: str) -> None:
         """Clear the retained state of a room no panel offers any more."""
-        if area_id in self._shared_rooms:
+        if uid in self._shared_rooms:
             return
         topic = self.topics.shared_room(room_key)
         if self._published.pop(topic, None) is not None:

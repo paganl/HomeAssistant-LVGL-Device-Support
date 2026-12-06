@@ -37,6 +37,9 @@ void panel_on_message(const char *topic, const char *payload, size_t len);
 /* Topic of the last-will message a platform must register before connecting,
  * and its payload. The buffer is owned by the core. */
 const char *panel_status_topic(void);
+
+/* The panel's ID, as shown in Home Assistant. */
+const char *panel_id(void);
 #define PANEL_STATUS_ONLINE "online"
 #define PANEL_STATUS_OFFLINE "offline"
 

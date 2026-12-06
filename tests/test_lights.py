@@ -12,7 +12,7 @@ from pytest_homeassistant_custom_component.common import (
     async_mock_service,
 )
 
-from custom_components.lvgl_panels.const import DOMAIN, PANEL_LABEL
+from custom_components.lvgl_panels.const import DOMAIN
 from custom_components.lvgl_panels.pages.common import opaque_key
 from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
@@ -20,6 +20,7 @@ from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
     entity_registry as er,
+    label_registry as lr,
 )
 from homeassistant.util import dt as dt_util
 
@@ -48,7 +49,7 @@ COLOUR_LAMP = {
 
 
 def _room_key(area_id: str) -> str:
-    return opaque_key(f"area:{area_id}")
+    return opaque_key(f"area:{area_id}:sim-0001")
 
 
 def _room_topic(area_id: str) -> str:
@@ -73,18 +74,22 @@ async def _setup_panel(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str
     areas = ar.async_get(hass)
     lounge, kitchen = areas.async_create("Lounge"), areas.async_create("Kitchen")
     entity_reg = er.async_get(hass)
-    for domain, name, area in (
-        ("light", "lounge_ceiling", lounge),
-        ("light", "lounge_lamp", lounge),
-        ("light", "kitchen", kitchen),
-        ("scene", "lounge_movie", lounge),
-        ("light", "no_area", None),
+    label = lr.async_get(hass).async_create("Sim 0001").label_id
+    for domain, name, area, labels in (
+        ("light", "lounge_ceiling", lounge, {label}),
+        ("light", "lounge_lamp", lounge, {label}),
+        ("light", "kitchen", kitchen, {label}),
+        ("scene", "lounge_movie", lounge, {label}),
+        ("light", "lounge_unlabelled", lounge, set()),
+        ("scene", "kitchen_unlabelled", kitchen, set()),
+        ("light", "no_area", None, set()),
     ):
         created = entity_reg.async_get_or_create(
             domain, "test", name, suggested_object_id=name
         )
-        if area:
-            entity_reg.async_update_entity(created.entity_id, area_id=area.id)
+        entity_reg.async_update_entity(
+            created.entity_id, area_id=area.id if area else None, labels=labels
+        )
     hidden = entity_reg.async_get_or_create(
         "light",
         "test",
@@ -122,7 +127,7 @@ async def _setup_panel(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str
 
 
 async def test_rooms_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
-    """The panel is offered every room with lights, its own room first."""
+    """The panel is offered the lights carrying its label, its own room first."""
     lounge, kitchen = await _setup_panel(hass, config_entry)
 
     assert _published(mqtt_mock, LIGHTS_TOPIC)[-1] == {
@@ -166,23 +171,56 @@ async def test_rooms_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -> 
     assert not any("light." in payload for payload in payloads)
 
 
-async def test_favourites_span_rooms(
+async def test_only_labelled_lights_are_offered(
     hass: HomeAssistant, mqtt_mock, config_entry
 ) -> None:
-    """Labelled lights from any room form a favourites room after the panel's own."""
+    """Removing the panel's label removes a light; a room with none goes too."""
     lounge, kitchen = await _setup_panel(hass, config_entry)
     entity_reg = er.async_get(hass)
-    for entity_id in (LAMP, KITCHEN, SCENE):
-        entity_reg.async_update_entity(entity_id, labels={PANEL_LABEL})
+    entity_reg.async_update_entity(KITCHEN, labels=set())
+    entity_reg.async_update_entity(CEILING, labels={"some_other_label"})
+    await hass.async_block_till_done()
+    await _tick(hass)
+
+    rooms = _published(mqtt_mock, LIGHTS_TOPIC)[-1]["rooms"]
+    assert [room["name"] for room in rooms] == ["Lounge"]
+    room = _published(mqtt_mock, _room_topic(lounge))[-1]
+    assert [light["name"] for light in room["lights"]] == ["Lamp"]
+    assert _published(mqtt_mock, _room_topic(kitchen))[-1] is None
+
+
+async def test_labelled_light_without_a_room(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A labelled light in no room is offered in the favourites room."""
+    await _setup_panel(hass, config_entry)
+    label = next(iter(lr.async_get(hass).labels))
+    hass.states.async_set("light.no_area", "on", {"friendly_name": "Stairs"})
+    er.async_get(hass).async_update_entity("light.no_area", labels={label})
     await hass.async_block_till_done()
     await _tick(hass)
 
     rooms = _published(mqtt_mock, LIGHTS_TOPIC)[-1]["rooms"]
     assert [room["kind"] for room in rooms] == ["room", "favourites", "room"]
-    assert rooms[1]["name"] == ""
     favourites = _published(mqtt_mock, _room_topic("__favourites__"))[-1]
-    assert [light["name"] for light in favourites["lights"]] == ["Kitchen", "Lamp"]
-    assert [scene["name"] for scene in favourites["scenes"]] == ["Movie"]
+    assert [light["name"] for light in favourites["lights"]] == ["Stairs"]
+
+
+async def test_label_created_later(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Without a label named after the panel there are no lights."""
+    await _setup_panel(hass, config_entry)
+    labels = lr.async_get(hass)
+    labels.async_update(next(iter(labels.labels)), name="Something else")
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, LIGHTS_TOPIC)[-1] == {"rooms": []}
+
+    labels.async_update(next(iter(labels.labels)), name="sim-0001")
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert len(_published(mqtt_mock, LIGHTS_TOPIC)[-1]["rooms"]) == 2
 
 
 async def test_changes_are_shared_and_deduplicated(

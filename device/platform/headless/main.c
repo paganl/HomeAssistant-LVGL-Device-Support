@@ -139,7 +139,10 @@ int main(int argc, char **argv)
     if (brightness != 0) {
         ui_set_brightness(brightness);
     }
-    if (lights_view != 0) {
+    if (lights_view == 9) {
+        extern void panel_inject(const char *suffix, const char *payload);
+        panel_inject("state/lights", "{\"rooms\":[]}");
+    } else if (lights_view != 0) {
         page_lights_show_view(lights_view, light);
     }
     if (music_view != 0) {
