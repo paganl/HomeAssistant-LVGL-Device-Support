@@ -26,7 +26,8 @@ Early development. This release contains the foundation of the hub:
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
 | Device app: shared core, climate, music, lights, energy, car and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
-| Device app: Raspberry Pi and ESP32 platform layers | Not started |
+| Device app: Raspberry Pi (full screen at boot, backlight) | Written; builds on Linux; not yet run on a Pi |
+| Device app: ESP32 platform layer | Not started |
 
 ## Prerequisites
 
