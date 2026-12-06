@@ -73,6 +73,13 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_READY_AT] = "Ready at",
             [STR_TIME_LEFT] = "Time left",
             [STR_NO_CAR] = "Choose the car's entities in the LVGL Panels settings",
+            [STR_ERR_NO_RESPONSE] = "No response from Home Assistant",
+            [STR_ERR_FAILED] = "Home Assistant could not do that",
+            [STR_ERR_REFUSED] = "Home Assistant refused that",
+            [STR_ERR_UNKNOWN_ITEM] = "That item is no longer in the library",
+            [STR_ERR_UNAVAILABLE] = "That device is unavailable",
+            [STR_ERR_NOT_CONFIGURED] = "Not set up in the LVGL Panels settings",
+            [STR_ERR_OFFLINE] = "Not connected to Home Assistant",
         },
     [LANG_NL] =
         {
@@ -139,6 +146,13 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_READY_AT] = "Klaar om",
             [STR_TIME_LEFT] = "Resterend",
             [STR_NO_CAR] = "Kies de entiteiten van de auto in de instellingen van LVGL Panels",
+            [STR_ERR_NO_RESPONSE] = "Geen reactie van Home Assistant",
+            [STR_ERR_FAILED] = "Home Assistant kon dat niet doen",
+            [STR_ERR_REFUSED] = "Home Assistant weigerde dat",
+            [STR_ERR_UNKNOWN_ITEM] = "Dat item staat niet meer in de bibliotheek",
+            [STR_ERR_UNAVAILABLE] = "Dat apparaat is niet beschikbaar",
+            [STR_ERR_NOT_CONFIGURED] = "Niet ingesteld in de instellingen van LVGL Panels",
+            [STR_ERR_OFFLINE] = "Niet verbonden met Home Assistant",
         },
 };
 

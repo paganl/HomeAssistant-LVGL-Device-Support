@@ -120,3 +120,7 @@ CAR_SENSOR_ROLES: Final = (
     "finish",
 )
 CAR_ACTION_ROLES: Final = ("start", "stop")
+
+# Shared state is sent again this long after a panel's list changed, so it
+# arrives after the new list.
+RESEND_SECONDS: Final = 1.0

@@ -225,6 +225,31 @@ async def test_panel_settings(
     assert dict(_subentry(config_entry).data) == DISPLAY
 
 
+async def test_shared_state_is_resent_when_a_list_grows(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A player newly offered to a panel has its state sent again."""
+    entity_reg = er.async_get(hass)
+    entity_reg.async_get_or_create(
+        "media_player", "music_assistant", "den", suggested_object_id="den"
+    )
+    hass.states.async_set("media_player.den", "idle", {"friendly_name": "Den"})
+    await _setup(hass, config_entry)
+    topic = f"lvgl/shared/media/{opaque_key('media_player.den')}/state"
+    assert len(_published(mqtt_mock, topic)) == 1
+
+    entity_reg.async_get_or_create(
+        "media_player", "music_assistant", "attic", suggested_object_id="attic"
+    )
+    hass.states.async_set("media_player.attic", "idle", {"friendly_name": "Attic"})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    await _tick(hass)
+    attic = f"lvgl/shared/media/{opaque_key('media_player.attic')}/state"
+    assert _published(mqtt_mock, attic)
+    assert len(_published(mqtt_mock, topic)) == 1
+
+
 async def test_display_settings(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
     """Brightness follows day and night; timers come from the panel's settings."""
     hass.states.async_set("sun.sun", "above_horizon")

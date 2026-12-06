@@ -16,6 +16,15 @@ static char status_topic[160];
 static char config_rev[16];
 static char *climate_cache;
 static unsigned command_counter;
+static bool connected;
+static bool awaiting_ack;
+static uint32_t sent_at;
+
+static bool demo;
+
+#define ACK_TIMEOUT_MS 5000
+
+static void check_ack(lv_timer_t *timer);
 
 static void topic(char *dest, size_t size, const char *suffix)
 {
@@ -30,6 +39,7 @@ void panel_init(const panel_info_t *panel_info, const panel_transport_t *panel_t
     snprintf(shared_prefix, sizeof(shared_prefix), "%s/shared", info->base_topic);
     topic(status_topic, sizeof(status_topic), "status");
     ui_init(info->width, info->height);
+    lv_timer_create(check_ack, 1000, NULL);
 }
 
 const char *panel_status_topic(void)
@@ -75,11 +85,14 @@ void panel_on_connected(void)
              rev);
     topic(name, sizeof(name), "hello");
     transport->publish(name, hello, 1, false);
+    connected = true;
     ui_set_connected(true);
 }
 
 void panel_on_disconnected(void)
 {
+    connected = false;
+    awaiting_ack = false;
     ui_set_connected(false);
 }
 
@@ -174,6 +187,49 @@ static void handle_shared(const char *suffix, const char *payload, size_t len)
     cJSON_Delete(model);
 }
 
+/* Tell the user what a tap did, or why it did not work. */
+static void handle_ack(const cJSON *ack)
+{
+    awaiting_ack = false;
+    const cJSON *text = cJSON_GetObjectItemCaseSensitive(ack, "message");
+    const char *message = cJSON_IsString(text) ? text->valuestring : NULL;
+    if (!cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(ack, "ok"))) {
+        if (message != NULL) {
+            char line[96];
+            snprintf(line, sizeof(line), LV_SYMBOL_PLAY "  %s", message);
+            ui_toast(line, false);
+        }
+        return;
+    }
+    const cJSON *code = cJSON_GetObjectItemCaseSensitive(ack, "error");
+    const char *error = cJSON_IsString(code) ? code->valuestring : "";
+    if (strcmp(error, "failed") == 0) {
+        ui_toast(message != NULL ? message : tr(STR_ERR_FAILED), true);
+    } else if (strcmp(error, "unknown_item") == 0) {
+        ui_toast(tr(STR_ERR_UNKNOWN_ITEM), true);
+    } else if (strcmp(error, "unavailable") == 0) {
+        ui_toast(tr(STR_ERR_UNAVAILABLE), true);
+    } else if (strcmp(error, "not_configured") == 0) {
+        ui_toast(tr(STR_ERR_NOT_CONFIGURED), true);
+    } else {
+        ui_toast(tr(STR_ERR_REFUSED), true);
+    }
+    /* Undo what was shown in advance: go back to the last confirmed state. */
+    if (climate_cache != NULL) {
+        apply_climate(climate_cache, strlen(climate_cache));
+    }
+    page_music_refresh();
+}
+
+static void check_ack(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    if (awaiting_ack && lv_tick_elaps(sent_at) > ACK_TIMEOUT_MS) {
+        awaiting_ack = false;
+        ui_toast(tr(STR_ERR_NO_RESPONSE), true);
+    }
+}
+
 void panel_on_message(const char *name, const char *payload, size_t len)
 {
     size_t shared_len = strlen(shared_prefix);
@@ -232,12 +288,10 @@ void panel_on_message(const char *name, const char *payload, size_t len)
         }
     } else if (strcmp(suffix, "ack") == 0) {
         cJSON *ack = cJSON_ParseWithLength(payload, len);
-        if (ack != NULL && cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(ack, "ok")) &&
-            climate_cache != NULL) {
-            /* The hub refused the intent: fall back to the last confirmed state. */
-            apply_climate(climate_cache, strlen(climate_cache));
+        if (ack != NULL) {
+            handle_ack(ack);
+            cJSON_Delete(ack);
         }
-        cJSON_Delete(ack);
     }
 }
 
@@ -246,6 +300,13 @@ void panel_send_command(const char *page, const char *action, const char *key,
 {
     char name[192];
     char payload[256];
+    if (!connected) {
+        ui_toast(tr(STR_ERR_OFFLINE), true);
+        return;
+    }
+    /* Sample data has no hub behind it, so there is no reply to wait for. */
+    awaiting_ack = !demo;
+    sent_at = lv_tick_get();
     snprintf(payload, sizeof(payload),
              "{\"id\":\"c%u\",\"page\":\"%s\",\"action\":\"%s\",\"key\":\"%s\",\"value\":%s}",
              ++command_counter, page, action, key, value_json);
@@ -256,6 +317,7 @@ void panel_send_command(const char *page, const char *action, const char *key,
 /* Used by the demo data to go through the normal message path. */
 void panel_inject(const char *suffix, const char *payload)
 {
+    demo = true;
     char name[192];
     topic(name, sizeof(name), suffix);
     panel_on_message(name, payload, strlen(payload));

@@ -54,6 +54,7 @@ from .const import (
     PAGE_MUSIC,
     PAGE_WINDER,
     PANEL_ID_PATTERN,
+    RESEND_SECONDS,
     SIGNAL_PANEL_ADDED,
     SIGNAL_PANEL_UPDATED,
     STATUS_ONLINE,
@@ -64,7 +65,7 @@ from .const import (
 )
 from .models import Panel
 from .pages import car, climate, display, energy, lights, music, weather, winder
-from .pages.common import CommandError, opaque_key
+from .pages.common import CommandDone, CommandError, opaque_key
 from .topics import Topics
 
 _LOGGER = logging.getLogger(__name__)
@@ -323,17 +324,30 @@ class PanelHub:
             return
 
         error: str | None = None
+        message: str | None = None
         try:
-            await self._async_run_command(panel_id, command)
+            done = await self._async_run_command(panel_id, command)
+            message = str(done) if isinstance(done, CommandDone) else None
         except CommandError as err:
             error = str(err)
+            _LOGGER.warning(
+                "Refused %s.%s from panel %s: %s",
+                command.get("page"),
+                command.get("action"),
+                panel_id,
+                error,
+            )
         except (HomeAssistantError, vol.Invalid) as err:
             _LOGGER.warning("Command from panel %s failed: %s", panel_id, err)
             error = "failed"
+            message = str(err)[:120]
 
         ack: dict[str, Any] = {"id": command.get("id"), "ok": error is None}
         if error:
             ack["error"] = error
+        if message:
+            # For the panel to show: what was started, or why it failed.
+            ack["message"] = message
         await mqtt.async_publish(
             self.hass,
             self.topics.ack(panel_id),
@@ -342,7 +356,9 @@ class PanelHub:
             retain=False,
         )
 
-    async def _async_run_command(self, panel_id: str, command: dict[str, Any]) -> None:
+    async def _async_run_command(
+        self, panel_id: str, command: dict[str, Any]
+    ) -> CommandDone | None:
         """Route an intent to the page it belongs to."""
         page = command.get("page")
         if page == PAGE_CLIMATE:
@@ -352,8 +368,8 @@ class PanelHub:
         elif page == PAGE_MUSIC:
             if command.get("action") == music.ACTION_REFRESH_LIBRARY:
                 await self._publish_library()
-                return
-            await music.async_handle_command(
+                return None
+            return await music.async_handle_command(
                 self.hass, self._players.get(panel_id, []), self.library, command
             )
         elif page == PAGE_CAR:
@@ -366,6 +382,7 @@ class PanelHub:
             )
         else:
             raise CommandError("unknown_page")
+        return None
 
     # ---- Resolution and tracking ----------------------------------------
 
@@ -437,8 +454,15 @@ class PanelHub:
             self._trackers[panel_id] = async_track_state_change_event(
                 self.hass, zones, zone_changed
             )
+        for entity_id in set(players) - set(self._players.get(panel_id, [])):
+            self._resend(
+                self.topics.shared_player(opaque_key(entity_id)),
+                f"player:{entity_id}",
+                lambda eid=entity_id: self._publish_player(eid),
+            )
         self._players[panel_id] = players
         self._update_shared_players()
+        previous_rooms = {room.area_id for room in self._rooms.get(panel_id, [])}
         self._rooms[panel_id] = (
             lights.resolve(
                 self.hass,
@@ -450,6 +474,13 @@ class PanelHub:
             else []
         )
         self._update_shared_rooms()
+        for room in self._rooms[panel_id]:
+            if room.area_id not in previous_rooms:
+                self._resend(
+                    self.topics.shared_room(room.key),
+                    f"room:{room.area_id}",
+                    lambda aid=room.area_id: self._publish_room(aid),
+                )
 
         self._schedule(f"climate:{panel_id}", lambda: self._publish_climate(panel_id))
         self._schedule(f"music:{panel_id}", lambda: self._publish_music(panel_id))
@@ -576,6 +607,18 @@ class PanelHub:
 
         self._pending[job] = async_call_later(self.hass, delay, run)
 
+    @callback
+    def _resend(
+        self, topic: str, job: str, publish: Callable[[], Awaitable[None]]
+    ) -> None:
+        """Send a shared topic again, a moment after a panel's list changed.
+
+        A panel ignores shared state for things that are not on its list, so
+        state that arrived before the list changed has to be sent once more.
+        """
+        self._published.pop(topic, None)
+        self._schedule(f"resend-{job}", publish, RESEND_SECONDS)
+
     async def _publish_if_changed(self, topic: str, model: dict[str, Any]) -> None:
         """Publish a retained view model unless it equals the last one sent."""
         payload = json.dumps(model, separators=(",", ":"), sort_keys=True)
@@ -636,7 +679,9 @@ class PanelHub:
             return
         await self._publish_if_changed(
             self.topics.shared_player(opaque_key(entity_id)),
-            music.build_player(self.hass, entity_id),
+            music.build_player(
+                self.hass, entity_id, self.library.requested.get(entity_id)
+            ),
         )
 
     async def _clear_player(self, entity_id: str) -> None:

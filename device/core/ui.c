@@ -22,6 +22,9 @@ static bool has_winder;
 static bool has_car;
 static int ui_width;
 static int ui_height;
+static lv_obj_t *toast;
+static lv_obj_t *toast_label;
+static lv_timer_t *toast_timer;
 
 static str_id_t page_title(const char *page)
 {
@@ -111,6 +114,38 @@ void ui_init(int width, int height)
     lv_timer_create(update_clock, 1000, NULL);
     ui_set_connected(false);
     ui_show_message(tr(STR_WAITING_FOR_HUB));
+}
+
+static void hide_toast(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    lv_obj_set_hidden(toast, true);
+}
+
+void ui_toast(const char *text, bool error)
+{
+    if (toast == NULL) {
+        toast = lv_obj_create(lv_layer_top());
+        plain(toast);
+        lv_obj_set_clickable(toast, false);
+        lv_obj_set_size(toast, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+        lv_obj_set_style_max_width(toast, ui_width - 80, 0);
+        lv_obj_set_style_radius(toast, 22, 0);
+        lv_obj_set_style_bg_opa(toast, LV_OPA_COVER, 0);
+        lv_obj_set_style_pad_hor(toast, 22, 0);
+        lv_obj_set_style_pad_ver(toast, 12, 0);
+        toast_label = lv_label_create(toast);
+        lv_obj_set_style_text_font(toast_label, &lv_font_montserrat_16, 0);
+        lv_obj_set_style_text_color(toast_label, UI_COLOR_TEXT, 0);
+        lv_obj_set_style_max_width(toast_label, ui_width - 124, 0);
+        lv_label_set_long_mode(toast_label, LV_LABEL_LONG_MODE_DOTS);
+        toast_timer = lv_timer_create(hide_toast, 3500, NULL);
+    }
+    lv_label_set_text(toast_label, text);
+    lv_obj_set_style_bg_color(toast, error ? lv_color_hex(0xb3373b) : lv_color_hex(0x2d3b4d), 0);
+    lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -28);
+    lv_obj_set_hidden(toast, false);
+    lv_timer_reset(toast_timer);
 }
 
 void ui_set_connected(bool connected)
