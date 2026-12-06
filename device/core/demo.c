@@ -136,6 +136,8 @@ void panel_demo_load(const char *language)
         "{\"key\":\"i4\",\"name\":\"Focus\",\"kind\":\"playlist\"},"
         "{\"key\":\"i5\",\"name\":\"Sunday morning\",\"kind\":\"playlist\"},"
         "{\"key\":\"i6\",\"name\":\"Workout\",\"kind\":\"playlist\"}],"
+        "\"audiobooks\":[{\"key\":\"i9\",\"name\":\"Dune\",\"kind\":\"audiobook\"},"
+        "{\"key\":\"i10\",\"name\":\"Emma\",\"kind\":\"audiobook\"}],"
         "\"radio\":[{\"key\":\"i2\",\"name\":\"NPO Radio 2\",\"kind\":\"radio\"},"
         "{\"key\":\"i7\",\"name\":\"BBC Radio 6 Music\",\"kind\":\"radio\"},"
         "{\"key\":\"i8\",\"name\":\"Sublime\",\"kind\":\"radio\"}]}");

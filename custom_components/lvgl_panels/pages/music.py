@@ -59,9 +59,15 @@ SIMPLE_ACTIONS = {
 
 # The tabs of the browse view, and the library queries that fill each one.
 LIBRARY_TABS: dict[str, list[tuple[str, bool]]] = {
-    "favourites": [("playlist", True), ("radio", True), ("album", True)],
+    "favourites": [
+        ("playlist", True),
+        ("radio", True),
+        ("album", True),
+        ("audiobook", True),
+    ],
     "playlists": [("playlist", False)],
     "radio": [("radio", False)],
+    "audiobooks": [("audiobook", False)],
 }
 
 

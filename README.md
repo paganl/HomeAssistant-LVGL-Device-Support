@@ -132,9 +132,9 @@ The music page works through Home Assistant's [Music Assistant integration](http
 | --- | --- |
 | `<base>/panel/<id>/state/music` | The players this panel offers, in order: `{"players":[{"key","name"}]}` |
 | `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available` |
-| `<base>/shared/media/library` | `favourites`, `playlists` and `radio`, each a list of `{"key","name","kind"}` (up to 50) |
+| `<base>/shared/media/library` | `favourites`, `playlists`, `radio` and `audiobooks`, each a list of `{"key","name","kind"}` (up to 50) |
 
-The library is read with Music Assistant's `get_library` action when the hub starts, every 30 minutes, and when a panel asks. Favourites are the favourite playlists, radio stations and albums.
+The library is read with Music Assistant's `get_library` action when the hub starts, every 30 minutes, and when a panel asks. Favourites are the favourite playlists, radio stations, albums and audiobooks. Audiobooks come from whichever sources Music Assistant has for them, such as Audible or Audiobookshelf; Music Assistant resumes a book where it was left.
 
 Intents use `"page":"music"` and the player's key:
 
