@@ -1,8 +1,17 @@
-/* Desktop simulator: the panel in an SDL window, talking to a real broker.
+/* The panel on SDL: a window on a desktop (the simulator), or the whole screen
+ * of a Raspberry Pi, talking to a real broker.
  *
  *   panel_sim --host homeassistant.local --user panel --password secret
  *   panel_sim --demo            (sample data, no broker)
+ *   panel_sim --fullscreen --backlight auto      (on a Raspberry Pi)
+ *
+ * Every option can also be given in the environment, as PANEL_ plus the
+ * option's name in capitals: --panel-id is PANEL_PANEL_ID. That keeps the
+ * broker password off the command line.
  */
+#include <SDL2/SDL.h>
+#include <ctype.h>
+#include <dirent.h>
 #include <mosquitto.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -71,6 +80,19 @@ static void on_message(struct mosquitto *mosq, void *user, const struct mosquitt
     panel_on_message(msg->topic, msg->payload, (size_t)msg->payloadlen);
 }
 
+/* The value of an option in the environment: --panel-id is PANEL_PANEL_ID. */
+static const char *from_environment(const char *name)
+{
+    char variable[48] = "PANEL_";
+    size_t length = strlen(variable);
+    for (const char *c = name + 2; *c != '\0' && length < sizeof(variable) - 1; c++) {
+        variable[length++] = *c == '-' ? '_' : (char)toupper((unsigned char)*c);
+    }
+    variable[length] = '\0';
+    const char *value = getenv(variable);
+    return value != NULL && value[0] != '\0' ? value : NULL;
+}
+
 static const char *option(int argc, char **argv, const char *name, const char *fallback)
 {
     for (int i = 1; i + 1 < argc; i++) {
@@ -78,7 +100,8 @@ static const char *option(int argc, char **argv, const char *name, const char *f
             return argv[i + 1];
         }
     }
-    return fallback;
+    const char *value = from_environment(name);
+    return value != NULL ? value : fallback;
 }
 
 static bool flag(int argc, char **argv, const char *name)
@@ -88,7 +111,85 @@ static bool flag(int argc, char **argv, const char *name)
             return true;
         }
     }
-    return false;
+    const char *value = from_environment(name);
+    return value != NULL && strcmp(value, "0") != 0 && strcmp(value, "false") != 0;
+}
+
+/* ---- Backlight, through the kernel's /sys/class/backlight ---- */
+
+static char backlight_dir[300];
+static int backlight_max;
+
+static int read_number(const char *dir, const char *name)
+{
+    char path[340];
+    int value = -1;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    FILE *file = fopen(path, "r");
+    if (file != NULL) {
+        if (fscanf(file, "%d", &value) != 1) {
+            value = -1;
+        }
+        fclose(file);
+    }
+    return value;
+}
+
+static void write_number(const char *name, int value)
+{
+    char path[340];
+    snprintf(path, sizeof(path), "%s/%s", backlight_dir, name);
+    FILE *file = fopen(path, "w");
+    if (file != NULL) {
+        fprintf(file, "%d\n", value);
+        fclose(file);
+    }
+}
+
+/* 0 turns the backlight off; 1 to 100 is the brightness. */
+static void set_backlight(int percent)
+{
+    static int last = -1;
+    if (percent == last) {
+        return;
+    }
+    last = percent;
+    if (percent <= 0) {
+        write_number("bl_power", 4);
+        return;
+    }
+    int level = backlight_max * percent / 100;
+    write_number("brightness", level < 1 ? 1 : level);
+    write_number("bl_power", 0);
+}
+
+/* Use the named backlight, or with "auto" the first one the kernel lists. */
+static void backlight_init(const char *choice)
+{
+    if (strcmp(choice, "auto") != 0) {
+        snprintf(backlight_dir, sizeof(backlight_dir), "%s", choice);
+    } else {
+        DIR *dir = opendir("/sys/class/backlight");
+        struct dirent *entry;
+        while (dir != NULL && (entry = readdir(dir)) != NULL) {
+            if (entry->d_name[0] != '.') {
+                snprintf(backlight_dir, sizeof(backlight_dir), "/sys/class/backlight/%s",
+                         entry->d_name);
+                break;
+            }
+        }
+        if (dir != NULL) {
+            closedir(dir);
+        }
+    }
+    backlight_max = backlight_dir[0] != '\0' ? read_number(backlight_dir, "max_brightness") : -1;
+    if (backlight_max <= 0) {
+        fprintf(stderr, "no usable backlight (%s); the picture is darkened instead\n",
+                backlight_dir[0] != '\0' ? backlight_dir : "none found");
+        return;
+    }
+    printf("backlight: %s\n", backlight_dir);
+    panel_set_backlight_handler(set_backlight);
 }
 
 int main(int argc, char **argv)
@@ -99,7 +200,13 @@ int main(int argc, char **argv)
     const char *password = option(argc, argv, "--password", NULL);
     bool demo = flag(argc, argv, "--demo");
 
-    static panel_info_t info = {NULL, NULL, "simulator", "0.1.0", 800, 480};
+    bool fullscreen = flag(argc, argv, "--fullscreen");
+    const char *backlight = option(argc, argv, "--backlight", NULL);
+
+    static panel_info_t info = {NULL, NULL, NULL, "0.1.0", 800, 480};
+    info.hardware = option(argc, argv, "--hardware", "simulator");
+    info.width = atoi(option(argc, argv, "--width", "800"));
+    info.height = atoi(option(argc, argv, "--height", "480"));
     info.panel_id = option(argc, argv, "--panel-id", "sim-0001");
     info.base_topic = option(argc, argv, "--base-topic", "lvgl");
     static const panel_transport_t transport = {publish, subscribe};
@@ -113,7 +220,17 @@ int main(int argc, char **argv)
     }
     lv_sdl_window_set_title(display, "LVGL panel simulator");
     lv_sdl_mouse_create();
+    if (fullscreen) {
+        SDL_Window *window = lv_sdl_window_get_window(display);
+        if (window != NULL) {
+            SDL_SetWindowFullscreen(window, SDL_WINDOW_FULLSCREEN_DESKTOP);
+        }
+        SDL_ShowCursor(SDL_DISABLE);
+    }
     panel_init(&info, &transport);
+    if (backlight != NULL) {
+        backlight_init(backlight);
+    }
     ui_set_idle_timeout(atoi(option(argc, argv, "--idle-seconds", "120")));
 
     if (demo) {

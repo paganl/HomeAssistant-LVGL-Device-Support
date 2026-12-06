@@ -1,0 +1,28 @@
+# Runs the panel full screen on the Raspberry Pi's display, with no desktop.
+# Installed by install.sh, which fills in the user.
+[Unit]
+Description=LVGL panel for Home Assistant
+Documentation=https://github.com/paganl/HomeAssistant-LVGL-Device-Support
+After=network-online.target systemd-user-sessions.service getty@tty1.service
+Wants=network-online.target
+# The panel owns the first console in place of a login prompt.
+Conflicts=getty@tty1.service
+
+[Service]
+User=@USER@
+SupplementaryGroups=video render input
+# A login session on tty1 gives the panel the display and the touchscreen.
+PAMName=login
+TTYPath=/dev/tty1
+StandardInput=tty
+StandardOutput=journal
+StandardError=journal
+# Draw straight to the display; no X or Wayland.
+Environment=SDL_VIDEODRIVER=kmsdrm
+EnvironmentFile=/etc/lvgl-panel.env
+ExecStart=/usr/local/bin/lvgl-panel
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

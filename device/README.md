@@ -11,7 +11,7 @@ The app that runs on a panel. One shared core in C draws the interface with [LVG
 | `core/widgets.c` | Buttons, lists and labels shared by pages |
 | `lv_conf.h` | LVGL configuration |
 
-Raspberry Pi and ESP32 platform layers are not written yet.
+The Raspberry Pi runs the same SDL program as the simulator, full screen and without a desktop (see [Raspberry Pi](#raspberry-pi)). The ESP32 platform layer is not written yet.
 
 ## What works
 
@@ -69,6 +69,12 @@ It registers with the hub as `sim-0001` (change with `--panel-id`). In Home Assi
 | `--demo` | off | Sample data instead of a broker |
 | `--lang` | `en` | Language in demo mode |
 | `--idle-seconds` | `120` | Seconds without touch before the idle screen; `0` turns it off |
+| `--fullscreen` | off | Fill the screen and hide the pointer |
+| `--backlight` | none | A directory under `/sys/class/backlight`, or `auto` for the first one. Without it the picture is darkened instead |
+| `--hardware` | `simulator` | The hardware name reported to Home Assistant |
+| `--width`, `--height` | `800`, `480` | Screen size in pixels |
+
+Every option can also be set in the environment as `PANEL_` plus its name in capitals, for example `PANEL_PANEL_ID` for `--panel-id` and `PANEL_FULLSCREEN=1` for `--fullscreen`.
 
 ## Simulator on Linux
 
@@ -77,6 +83,79 @@ sudo apt install cmake ninja-build pkg-config libsdl2-dev libmosquitto-dev
 ```
 
 Then build and run as on macOS.
+
+## Raspberry Pi
+
+This has been written and builds on Linux, but has **not yet been run on a Pi**. Expect to adjust it.
+
+It is for a Pi running Raspberry Pi OS (Bookworm or later) with the official 7-inch touchscreen. It does not apply to a Pi running Home Assistant OS, which cannot run other programs this way.
+
+The panel draws straight to the display with no desktop, so the desktop, browser and screen saver are not needed and must not be running.
+
+### Install
+
+```bash
+sudo apt install -y git
+git clone https://github.com/paganl/HomeAssistant-LVGL-Device-Support.git
+cd HomeAssistant-LVGL-Device-Support/device
+sudo platform/pi/install.sh
+```
+
+The script installs the build tools, builds the panel, and installs it as `/usr/local/bin/lvgl-panel` with a service, `lvgl-panel`, that starts it at boot. The first build takes several minutes.
+
+Then set the broker in `/etc/lvgl-panel.env`:
+
+```bash
+sudo nano /etc/lvgl-panel.env
+```
+
+Fill in `PANEL_HOST`, `PANEL_USER` and `PANEL_PASSWORD`. The file is readable by root only. The panel's ID is filled in for you (`pi-` plus six characters); it is the name of the label for this panel's lights.
+
+### Turn off what starts on the screen now
+
+How depends on how the browser and screen saver are started:
+
+- **From the desktop** (autostart entries, the usual kiosk setup): stop the desktop from starting. This also stops everything the desktop starts.
+
+  ```bash
+  sudo systemctl set-default multi-user.target
+  ```
+
+  To go back to the desktop later: `sudo systemctl set-default graphical.target`.
+
+- **From its own service:** find it and disable it.
+
+  ```bash
+  systemctl list-unit-files --state=enabled | grep -i -E "kiosk|chrom|browser|cage|screensaver"
+  sudo systemctl disable --now <name>
+  ```
+
+- **From a login script** (`startx` or a browser in `~/.bash_profile` or `~/.profile`): comment those lines out, and turn off console autologin in `sudo raspi-config` under **System Options > Boot / Auto Login**.
+
+Nothing is deleted by any of these, so the old setup can be restored.
+
+Then restart:
+
+```bash
+sudo reboot
+```
+
+### Check and update
+
+```bash
+systemctl status lvgl-panel        # is it running
+journalctl -u lvgl-panel -f        # what it reports
+```
+
+To update, `git pull` and run `sudo platform/pi/install.sh` again. It keeps `/etc/lvgl-panel.env`.
+
+### Remove
+
+```bash
+sudo systemctl disable --now lvgl-panel
+sudo rm /etc/systemd/system/lvgl-panel.service /usr/local/bin/lvgl-panel /etc/lvgl-panel.env /etc/udev/rules.d/90-lvgl-panel-backlight.rules
+sudo systemctl set-default graphical.target    # if you turned the desktop off
+```
 
 ## Headless renderer
 
