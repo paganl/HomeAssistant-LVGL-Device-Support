@@ -48,6 +48,7 @@ add_library(panel_core STATIC
   core/page_car.c
   core/widgets.c
   core/weather.c
+  core/notify.c
   core/weather_icon.c
   core/fonts/font_clock.c
   core/i18n.c

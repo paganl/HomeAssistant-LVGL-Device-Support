@@ -1,0 +1,26 @@
+send_notification:
+  fields:
+    message:
+      required: true
+      example: The washing machine has finished
+      selector:
+        text:
+    title:
+      example: Laundry
+      selector:
+        text:
+    level:
+      default: info
+      selector:
+        select:
+          translation_key: notification_level
+          options:
+            - info
+            - warning
+            - alert
+    device_id:
+      selector:
+        device:
+          multiple: true
+          filter:
+            - integration: lvgl_panels

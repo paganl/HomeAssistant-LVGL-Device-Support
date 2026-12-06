@@ -120,6 +120,12 @@ CAR_SENSOR_ROLES: Final = (
     "finish",
 )
 CAR_ACTION_ROLES: Final = ("start", "stop")
+# Whether panels are told when the car is plugged in and when charging
+# starts, finishes or stops early.
+CONF_CAR_NOTIFY: Final = "notify"
+
+SERVICE_SEND_NOTIFICATION: Final = "send_notification"
+ATTR_LEVEL: Final = "level"
 
 # Shared state is sent again this long after a panel's list changed, so it
 # arrives after the new list.

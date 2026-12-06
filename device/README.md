@@ -25,6 +25,8 @@ Raspberry Pi and ESP32 platform layers are not written yet.
 - The watch winder page: today's turns, the current cycle, timing, the schedule, and start and stop.
 - Weather: an icon and temperature in the status bar, drawn for each Home Assistant condition with day and night variants.
 - The idle screen: a large clock, the date, the weather and four bars for the chance of rain over the next four hours, with the temperature for each hour. It appears after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages.
+- Notifications: a banner over any page or the idle screen, a bell with a count in the status bar, and a list of the last ten.
+- The idle screen moves: the clock drifts continuously and swaps sides with the weather every five minutes.
 - Feedback: a short message at the bottom of the screen says what was started, or why a tap did not work.
 - English and Dutch, chosen by the hub.
 - Registration: last-will status, hello, retained config, and intents with optimistic updates.

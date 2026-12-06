@@ -1,8 +1,6 @@
 rules:
   # Bronze
-  action-setup:
-    status: exempt
-    comment: The integration does not register service actions.
+  action-setup: done
   appropriate-polling:
     status: exempt
     comment: The integration is push-only over MQTT and never polls.
@@ -13,9 +11,7 @@ rules:
   dependency-transparency:
     status: exempt
     comment: The integration has no external Python dependencies.
-  docs-actions:
-    status: exempt
-    comment: The integration does not provide service actions.
+  docs-actions: done
   docs-triggers:
     status: exempt
     comment: The integration does not provide triggers.

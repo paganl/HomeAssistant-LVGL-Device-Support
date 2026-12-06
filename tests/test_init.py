@@ -71,7 +71,11 @@ async def test_hello_registers_panel(
     assert device.sw_version == "0.0.1"
 
     entities = er.async_entries_for_device(entity_registry, device.id)
-    assert {e.unique_id for e in entities} == {"sim-0001_online", "sim-0001_firmware"}
+    assert {e.unique_id for e in entities} == {
+        "sim-0001_online",
+        "sim-0001_firmware",
+        "sim-0001_notify",
+    }
 
     topic, payload, qos, retain = mqtt_mock.async_publish.call_args.args
     config = json.loads(payload)
