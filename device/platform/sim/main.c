@@ -22,6 +22,7 @@
 
 #include "lvgl.h"
 #include "panel.h"
+#include "touch.h"
 #include "ui.h"
 
 #define RECONNECT_MS 3000
@@ -204,6 +205,7 @@ int main(int argc, char **argv)
     const char *backlight = option(argc, argv, "--backlight", NULL);
     int rotate = atoi(option(argc, argv, "--rotate", "0"));
     const char *snapshot = option(argc, argv, "--snapshot", NULL);
+    const char *touch = option(argc, argv, "--touch", NULL);
 
     static panel_info_t info = {NULL, NULL, NULL, "0.1.0", 800, 480};
     info.hardware = option(argc, argv, "--hardware", "simulator");
@@ -221,7 +223,12 @@ int main(int argc, char **argv)
         return 1;
     }
     lv_sdl_window_set_title(display, "LVGL panel simulator");
-    lv_sdl_mouse_create();
+    /* Touch comes from the input device when one is named, and otherwise from
+     * SDL, which is also what makes the mouse work in a window. Never both:
+     * every tap would count twice. */
+    if (touch == NULL || !touch_init(display, touch)) {
+        lv_sdl_mouse_create();
+    }
     if (rotate == 180) {
         /* For a screen mounted upside down. LVGL turns touches to match. */
         lv_display_set_rotation(display, LV_DISPLAY_ROTATION_180);

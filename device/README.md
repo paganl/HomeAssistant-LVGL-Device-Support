@@ -72,6 +72,7 @@ It registers with the hub as `sim-0001` (change with `--panel-id`). In Home Assi
 | `--fullscreen` | off | Fill the screen and hide the pointer |
 | `--backlight` | none | A directory under `/sys/class/backlight`, or `auto` for the first one. Without it the picture is darkened instead |
 | `--rotate` | `0` | `180` turns the picture and touch upside down, for a screen mounted the other way up |
+| `--touch` | none | Linux only. Read touch straight from an input device (`/dev/input/event0`), or `auto` to find the touchscreen. Without it, touch and the mouse come through SDL |
 | `--snapshot` | none | Save the screen to this BMP file after two seconds and stop |
 | `--hardware` | `simulator` | The hardware name reported to Home Assistant |
 | `--width`, `--height` | `800`, `480` | Screen size in pixels |
@@ -126,6 +127,16 @@ sudo systemctl restart lvgl-panel
 ```
 
 Touch is turned to match.
+
+### If touch does not work
+
+The panel reads touch straight from the touchscreen when `/etc/lvgl-panel.env` has:
+
+```bash
+PANEL_TOUCH=auto
+```
+
+After a restart, `journalctl -u lvgl-panel -n 30` shows which device it found (a line starting `touch:`), and reports the first touch it receives. If it found the wrong device, list them with `cat /proc/bus/input/devices` and name the right one, for example `PANEL_TOUCH=/dev/input/event2`.
 
 ### Turn off what starts on the screen now
 
