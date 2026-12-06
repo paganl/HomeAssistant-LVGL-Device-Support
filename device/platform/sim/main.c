@@ -202,6 +202,8 @@ int main(int argc, char **argv)
 
     bool fullscreen = flag(argc, argv, "--fullscreen");
     const char *backlight = option(argc, argv, "--backlight", NULL);
+    int rotate = atoi(option(argc, argv, "--rotate", "0"));
+    const char *snapshot = option(argc, argv, "--snapshot", NULL);
 
     static panel_info_t info = {NULL, NULL, NULL, "0.1.0", 800, 480};
     info.hardware = option(argc, argv, "--hardware", "simulator");
@@ -220,6 +222,13 @@ int main(int argc, char **argv)
     }
     lv_sdl_window_set_title(display, "LVGL panel simulator");
     lv_sdl_mouse_create();
+    if (rotate == 180) {
+        /* For a screen mounted upside down. LVGL turns touches to match. */
+        lv_display_set_rotation(display, LV_DISPLAY_ROTATION_180);
+    } else if (rotate != 0) {
+        fprintf(stderr, "--rotate must be 0 or 180\n");
+        return 1;
+    }
     if (fullscreen) {
         SDL_Window *window = lv_sdl_window_get_window(display);
         if (window != NULL) {
@@ -253,8 +262,24 @@ int main(int argc, char **argv)
     }
 
     uint32_t last_attempt = tick();
+    uint32_t started = tick();
     for (;;) {
         lv_timer_handler();
+        if (snapshot != NULL && tick() - started > 2000) {
+            /* Save what is on screen to a BMP file and stop: a way to check
+             * the picture on a machine with no display. */
+            SDL_Renderer *renderer = SDL_GetRenderer(lv_sdl_window_get_window(display));
+            SDL_Surface *shot = SDL_CreateRGBSurfaceWithFormat(0, info.width, info.height, 32,
+                                                               SDL_PIXELFORMAT_ARGB8888);
+            if (renderer == NULL || shot == NULL ||
+                SDL_RenderReadPixels(renderer, NULL, SDL_PIXELFORMAT_ARGB8888, shot->pixels,
+                                     shot->pitch) != 0 ||
+                SDL_SaveBMP(shot, snapshot) != 0) {
+                fprintf(stderr, "cannot save %s: %s\n", snapshot, SDL_GetError());
+                return 1;
+            }
+            return 0;
+        }
         if (client != NULL) {
             int result = mosquitto_loop(client, 0, 1);
             if (result != MOSQ_ERR_SUCCESS && tick() - last_attempt > RECONNECT_MS) {

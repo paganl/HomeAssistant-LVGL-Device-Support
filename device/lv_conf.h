@@ -29,7 +29,8 @@
 #ifdef PANEL_USE_SDL
 #define LV_USE_SDL 1
 #define LV_SDL_INCLUDE_PATH <SDL2/SDL.h>
-#define LV_SDL_RENDER_MODE LV_DISPLAY_RENDER_MODE_DIRECT
+/* Partial mode is the one in which the SDL driver can rotate the picture. */
+#define LV_SDL_RENDER_MODE LV_DISPLAY_RENDER_MODE_PARTIAL
 #define LV_SDL_BUF_COUNT 1
 #endif
 

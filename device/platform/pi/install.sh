@@ -53,6 +53,8 @@ PANEL_HARDWARE=raspberry-pi
 PANEL_BASE_TOPIC=lvgl
 
 PANEL_FULLSCREEN=1
+# 180 if the screen is mounted upside down; touch is turned to match.
+PANEL_ROTATE=0
 # "auto" uses the first backlight the Pi lists under /sys/class/backlight.
 PANEL_BACKLIGHT=auto
 SETTINGS

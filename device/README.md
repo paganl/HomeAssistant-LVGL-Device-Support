@@ -71,6 +71,8 @@ It registers with the hub as `sim-0001` (change with `--panel-id`). In Home Assi
 | `--idle-seconds` | `120` | Seconds without touch before the idle screen; `0` turns it off |
 | `--fullscreen` | off | Fill the screen and hide the pointer |
 | `--backlight` | none | A directory under `/sys/class/backlight`, or `auto` for the first one. Without it the picture is darkened instead |
+| `--rotate` | `0` | `180` turns the picture and touch upside down, for a screen mounted the other way up |
+| `--snapshot` | none | Save the screen to this BMP file after two seconds and stop |
 | `--hardware` | `simulator` | The hardware name reported to Home Assistant |
 | `--width`, `--height` | `800`, `480` | Screen size in pixels |
 
@@ -110,6 +112,20 @@ sudo nano /etc/lvgl-panel.env
 ```
 
 Fill in `PANEL_HOST`, `PANEL_USER` and `PANEL_PASSWORD`. The file is readable by root only. The panel's ID is filled in for you (`pi-` plus six characters); it is the name of the label for this panel's lights.
+
+### If the picture is upside down
+
+The official touchscreen is often mounted the other way up. Add this line to `/etc/lvgl-panel.env` and restart the panel:
+
+```bash
+PANEL_ROTATE=180
+```
+
+```bash
+sudo systemctl restart lvgl-panel
+```
+
+Touch is turned to match.
 
 ### Turn off what starts on the screen now
 
