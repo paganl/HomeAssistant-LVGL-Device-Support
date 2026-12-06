@@ -33,6 +33,7 @@ from homeassistant.helpers.storage import Store
 from .const import (
     COALESCE_SECONDS,
     CONF_CAR,
+    CONF_CAR_NOTIFY,
     CONF_CLIMATE,
     CONF_ENERGY,
     CONF_FAVOURITE_LIGHTS,
@@ -65,7 +66,17 @@ from .const import (
     SUBENTRY_PANEL,
 )
 from .models import Panel
-from .pages import car, climate, display, energy, lights, music, weather, winder
+from .pages import (
+    car,
+    climate,
+    display,
+    energy,
+    lights,
+    music,
+    notify,
+    weather,
+    winder,
+)
 from .pages.common import CommandDone, CommandError, opaque_key
 from .topics import Topics
 
@@ -118,6 +129,8 @@ class PanelHub:
         # Watch winder and car: listeners on the entities chosen in the options.
         self._winder_tracker: CALLBACK_TYPE | None = None
         self._car_tracker: CALLBACK_TYPE | None = None
+        self._car_last: dict[str, Any] | None = None
+        self._notification_count = 0
         # What the settings looked like at start, to tell real changes apart
         # from the sub-entries the hub adds for new panels.
         self.settings_snapshot: Any = None
@@ -787,9 +800,49 @@ class PanelHub:
         """Publish the car for all panels."""
         if not any(PAGE_CAR in panel.pages for panel in self.panels.values()):
             return
-        await self._publish_if_changed(
-            self.topics.shared_car, car.build(self.hass, self._car_config())
-        )
+        model = car.build(self.hass, self._car_config())
+        events = notify.car_events(self._car_last, model)
+        self._car_last = model
+        await self._publish_if_changed(self.topics.shared_car, model)
+        if self._car_config().get(CONF_CAR_NOTIFY, True):
+            for code, level in events:
+                await self.async_notify(level=level, code=code)
+
+    async def async_notify(
+        self,
+        *,
+        level: str = notify.LEVEL_INFO,
+        message: str | None = None,
+        title: str | None = None,
+        code: str | None = None,
+        panel_ids: list[str] | None = None,
+    ) -> None:
+        """Send a notification to some panels, or to all of them.
+
+        Notifications are not retained: a panel that is offline misses them.
+        At night only an alert wakes a sleeping screen.
+        """
+        self._notification_count += 1
+        notification_id = f"n{self._notification_count}"
+        for panel_id in self.panels if panel_ids is None else panel_ids:
+            if panel_id not in self.panels:
+                continue
+            night = display.build(self.hass, self.panel_settings(panel_id))["night"]
+            payload = notify.build(
+                notification_id,
+                level,
+                level == notify.LEVEL_ALERT or not night,
+                message=message,
+                title=title,
+                code=code,
+            )
+            await mqtt.async_publish(
+                self.hass,
+                self.topics.notify(panel_id),
+                json.dumps(payload, separators=(",", ":")),
+                qos=1,
+                retain=False,
+            )
 
     def _winder_config(self) -> dict[str, str]:
         """Return the watch winder's entities from the options."""

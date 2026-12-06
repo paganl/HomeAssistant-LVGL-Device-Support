@@ -25,11 +25,22 @@
       "firmware": {
         "name": "Firmware"
       }
+    },
+    "notify": {
+      "all_panels": {
+        "name": "Alle panelen"
+      }
     }
   },
   "exceptions": {
     "mqtt_unavailable": {
       "message": "De MQTT-integratie is niet beschikbaar."
+    },
+    "not_loaded": {
+      "message": "LVGL Panels is niet ingesteld."
+    },
+    "not_a_panel": {
+      "message": "Apparaat {device} is geen LVGL-paneel."
     }
   },
   "options": {
@@ -109,11 +120,13 @@
           "limit": "Laadlimiet",
           "finish": "Laden klaar",
           "start": "Laden starten",
-          "stop": "Laden stoppen"
+          "stop": "Laden stoppen",
+          "notify": "Panelen over het laden informeren"
         },
         "data_description": {
           "finish": "Een tijdstip, of een aantal resterende minuten.",
-          "start": "Een knop, schakelaar of script. Een schakelaar wordt ook uitgezet om te stoppen als er geen stop-entiteit is gekozen."
+          "start": "Een knop, schakelaar of script. Een schakelaar wordt ook uitgezet om te stoppen als er geen stop-entiteit is gekozen.",
+          "notify": "Panelen tonen een melding wanneer de auto wordt aangesloten, en wanneer het laden begint, klaar is of stopt voordat de laadlimiet is bereikt."
         }
       }
     }
@@ -154,6 +167,39 @@
       "abort": {
         "added_automatically": "Panelen worden automatisch toegevoegd wanneer ze verbinding maken. Start het paneel en het verschijnt hier.",
         "reconfigure_successful": "De instellingen van het paneel zijn opgeslagen."
+      }
+    }
+  },
+  "services": {
+    "send_notification": {
+      "name": "Melding versturen",
+      "description": "Toont een melding op LVGL-panelen.",
+      "fields": {
+        "message": {
+          "name": "Bericht",
+          "description": "De tekst die wordt getoond."
+        },
+        "title": {
+          "name": "Titel",
+          "description": "Een korte kop boven het bericht."
+        },
+        "level": {
+          "name": "Niveau",
+          "description": "Info- en waarschuwingsmeldingen verdwijnen na een paar seconden. Een alarm blijft staan tot het wordt aangetikt, en wekt 's nachts een slapend scherm."
+        },
+        "device_id": {
+          "name": "Panelen",
+          "description": "De panelen waarop de melding wordt getoond. Laat leeg voor alle panelen."
+        }
+      }
+    }
+  },
+  "selector": {
+    "notification_level": {
+      "options": {
+        "info": "Info",
+        "warning": "Waarschuwing",
+        "alert": "Alarm"
       }
     }
   }

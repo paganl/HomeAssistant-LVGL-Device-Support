@@ -385,9 +385,11 @@ async def test_car(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
             "limit": "number.car_limit",
             "finish": "sensor.car_finish",
             "start": "switch.car_charge",
+            "notify": False,
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert config_entry.options["car"]["notify"] is False
     await hass.async_block_till_done()
     async_fire_mqtt_message(hass, f"{PANEL}/hello", hello)
     await hass.async_block_till_done()

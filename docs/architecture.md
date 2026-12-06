@@ -103,7 +103,7 @@ A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists
 | `shared/media/<player>/sources` | Yes | Source and preset list |
 | `shared/house` | Yes | Home/away mode, alarm state, who is home |
 | `shared/energy/live` | Yes | Grid, solar and battery power, throttled |
-| `shared/notify` | No | Alerts for all panels |
+| `panel/<id>/notify` | No | A notification for one panel; the hub sends to each panel in turn |
 | `shared/energy/today` | Yes | Today's import, export, solar and consumption totals |
 | `shared/ev/<vehicle>/state` | Yes | State of charge, range, plug and charging state, power, limit, finish time |
 | `shared/media/library` | Yes | Favourites, playlists and radio stations from Music Assistant |
@@ -242,7 +242,7 @@ Six swipeable pages sit inside a common frame. Each page reads one or two topics
 - **Status bar:** time and date (device clock), outdoor temperature and condition icon (`shared/weather`), house mode (`shared/house`), connection state. Tapping the weather opens the weather panel.
 - **Page area:** an LVGL tileview with left/right swipe and page-indicator dots. Page order comes from config, and a page with no data is hidden.
 - **Idle screen:** a clock plus the weather panel, used as the screen saver; a touch returns to the last page.
-- **Overlays:** notifications from `shared/notify`, an offline banner when the broker is unreachable, and the setup page.
+- **Overlays:** notifications from `panel/<id>/notify`, an offline banner when the broker is unreachable, and the setup page.
 
 ### The pages
 
@@ -298,7 +298,7 @@ The weather panel is one reusable component: a large condition icon, the tempera
 - **Condition icon:** one illustrated icon per Home Assistant weather condition (sunny, partly cloudy, rainy, snowy, fog and so on), with day and night variants chosen by `is_day`. Icons ship in the firmware; the hub sends only the condition key.
 - **Rain bars:** one bar per hour for the next four hours, starting with the current hour. Height shows the chance of rain, printed above the bar, with the hour and forecast temperature below. Forecasts without a chance of rain fall back to the amount on a fixed scale.
 - **Data:** the hub requests the hourly forecast from the configured weather entity and publishes the next four hours in `shared/weather`. This needs a weather integration that provides hourly forecasts.
-- **Idle layout:** a large clock and date on one side, the weather panel on the other. The layout shifts position slowly to avoid burn-in.
+- **Idle layout:** a large clock and date on one side, the weather panel on the other. To avoid burn-in the clock drifts continuously and the two sides swap every five minutes.
 - **Elsewhere:** the status bar shows the small icon and temperature; tapping it opens the full weather panel.
 
 ### Display behaviour

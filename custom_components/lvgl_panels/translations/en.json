@@ -25,11 +25,22 @@
       "firmware": {
         "name": "Firmware"
       }
+    },
+    "notify": {
+      "all_panels": {
+        "name": "All panels"
+      }
     }
   },
   "exceptions": {
     "mqtt_unavailable": {
       "message": "The MQTT integration is not available."
+    },
+    "not_loaded": {
+      "message": "LVGL Panels is not set up."
+    },
+    "not_a_panel": {
+      "message": "Device {device} is not an LVGL panel."
     }
   },
   "options": {
@@ -109,11 +120,13 @@
           "limit": "Charge limit",
           "finish": "Charging finishes",
           "start": "Start charging",
-          "stop": "Stop charging"
+          "stop": "Stop charging",
+          "notify": "Tell panels about charging"
         },
         "data_description": {
           "finish": "A timestamp, or a number of minutes remaining.",
-          "start": "A button, switch or script. A switch is also turned off to stop, if no stop entity is chosen."
+          "start": "A button, switch or script. A switch is also turned off to stop, if no stop entity is chosen.",
+          "notify": "Panels show a notification when the car is plugged in, and when charging starts, finishes or stops before the charge limit."
         }
       }
     }
@@ -154,6 +167,39 @@
       "abort": {
         "added_automatically": "Panels are added automatically when they connect. Start the panel and it will appear here.",
         "reconfigure_successful": "The panel's settings were saved."
+      }
+    }
+  },
+  "services": {
+    "send_notification": {
+      "name": "Send notification",
+      "description": "Shows a notification on LVGL panels.",
+      "fields": {
+        "message": {
+          "name": "Message",
+          "description": "The text to show."
+        },
+        "title": {
+          "name": "Title",
+          "description": "A short heading shown above the message."
+        },
+        "level": {
+          "name": "Level",
+          "description": "Info and warning notifications disappear after a few seconds. An alert stays until it is tapped, and wakes a sleeping screen at night."
+        },
+        "device_id": {
+          "name": "Panels",
+          "description": "The panels to show it on. Leave empty for all panels."
+        }
+      }
+    }
+  },
+  "selector": {
+    "notification_level": {
+      "options": {
+        "info": "Info",
+        "warning": "Warning",
+        "alert": "Alert"
       }
     }
   }

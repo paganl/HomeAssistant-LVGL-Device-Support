@@ -38,6 +38,17 @@ static lv_obj_t *idle_content;
 static lv_obj_t *idle_clock;
 static lv_obj_t *idle_date;
 static lv_obj_t *idle_weather;
+static lv_obj_t *idle_left;
+static int idle_margin, idle_card_width;
+static bool idle_swapped;
+static int seconds_shown;
+
+/* The idle screen never stands still, so nothing burns in: the clock drifts
+ * all the time, and the clock and the weather swap sides every few minutes. */
+#define DRIFT_MS 100
+#define DRIFT_X 44
+#define DRIFT_Y 70
+#define SWAP_SECONDS 300
 static int idle_seconds = DEFAULT_IDLE_SECONDS;
 static int sleep_seconds;
 static lv_obj_t *sleep_screen;
@@ -240,10 +251,58 @@ static void sleep_clicked(lv_event_t *event)
     ui_show_idle(false);
 }
 
+bool ui_is_asleep(void)
+{
+    return sleep_screen != NULL && !lv_obj_is_hidden(sleep_screen);
+}
+
+void ui_wake(void)
+{
+    seconds_shown = 0;
+    set_asleep(false);
+}
+
+static void slide(void *obj, int32_t x)
+{
+    lv_obj_set_x(obj, x);
+}
+
+static void slide_to(lv_obj_t *obj, int x)
+{
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, obj);
+    lv_anim_set_exec_cb(&anim, slide);
+    lv_anim_set_values(&anim, lv_obj_get_x(obj), x);
+    lv_anim_set_duration(&anim, 1500);
+    lv_anim_set_path_cb(&anim, lv_anim_path_ease_in_out);
+    lv_anim_start(&anim);
+}
+
+static void swap_sides(void)
+{
+    idle_swapped = !idle_swapped;
+    slide_to(idle_left, idle_swapped ? idle_card_width + 2 * idle_margin : idle_margin);
+    slide_to(idle_weather,
+             idle_swapped ? idle_margin : screen_width - idle_card_width - idle_margin);
+}
+
+static void drift_tick(lv_timer_t *timer)
+{
+    LV_UNUSED(timer);
+    static double phase;
+    if (lv_obj_is_hidden(idle_screen) || !lv_obj_is_hidden(sleep_screen)) {
+        return;
+    }
+    phase += DRIFT_MS / 1000.0;
+    /* Two unrelated periods, so the path does not repeat for a long time. */
+    lv_obj_set_style_translate_x(idle_left, (int)lround(DRIFT_X * sin(phase * 0.11)), 0);
+    lv_obj_set_style_translate_y(idle_left, (int)lround(DRIFT_Y * sin(phase * 0.073 + 1.0)), 0);
+}
+
 static void idle_tick(lv_timer_t *timer)
 {
     LV_UNUSED(timer);
-    static int seconds_shown;
     uint32_t inactive = lv_display_get_inactive_time(NULL);
     if (!lv_obj_is_hidden(sleep_screen)) {
         return;
@@ -263,9 +322,8 @@ static void idle_tick(lv_timer_t *timer)
         return;
     }
     update_idle_clock();
-    /* Move the content a little every minute so nothing burns in. */
-    if (++seconds_shown % 60 == 0) {
-        lv_obj_set_pos(idle_content, rand() % 25 - 12, rand() % 17 - 8);
+    if (++seconds_shown % SWAP_SECONDS == 0) {
+        swap_sides();
     }
 }
 
@@ -284,7 +342,10 @@ void weather_idle_create(int width, int height)
     lv_obj_set_clickable(idle_content, false);
 
     int card_width = width * 42 / 100, margin = 32;
+    idle_margin = margin;
+    idle_card_width = card_width;
     lv_obj_t *left = plain(idle_content, width - card_width - 3 * margin, height - 2 * margin);
+    idle_left = left;
     lv_obj_set_clickable(left, false);
     lv_obj_set_pos(left, margin, margin);
     idle_clock = label(left, "00:00", &font_clock, UI_COLOR_TEXT);
@@ -314,6 +375,7 @@ void weather_idle_create(int width, int height)
     apply_brightness();
 
     lv_timer_create(idle_tick, 1000, NULL);
+    lv_timer_create(drift_tick, DRIFT_MS, NULL);
 }
 
 void ui_set_sleep_timeout(int seconds)

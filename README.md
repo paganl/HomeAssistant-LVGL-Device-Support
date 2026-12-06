@@ -22,6 +22,7 @@ Early development. This release contains the foundation of the hub:
 | Hub: settings for entities (global on the integration, per panel on each panel) | Working, tested |
 | Hub: car page | Working, tested |
 | Hub: per-panel display settings (timeout, sleep, brightness) | Working, tested |
+| Hub: notifications (notify entities, an action, car charging alerts) | Working, tested |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
 | Device app: shared core, climate, music, lights, energy, car and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
 | Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
@@ -197,6 +198,51 @@ The page shows the battery level as a ring with the charge limit marked, and a d
 
 One retained message on `<base>/shared/ev/state` carries `soc_pct`, `range`, `range_unit`, `status`, `plugged`, `charging`, `power_w`, `limit_pct`, `finish_at` (a timestamp) or `finish_min` (minutes left), `can_start` and `can_stop`. Intents use `"page":"ev"` with the action `start` or `stop`.
 
+## Notifications
+
+A panel shows a notification as a banner over whatever is on screen. A bell in the status bar counts the ones not yet read and opens a list of the last ten.
+
+![A notification](docs/images/notification-en.png)
+
+There are three ways to send one:
+
+- **A notify entity for each panel** (for example `notify.panel_sim_0001`) and **one for all panels** (`notify.all_panels`). Use them with the standard `notify.send_message` action, with a message and an optional title.
+- **The `lvgl_panels.send_notification` action**, which adds a level:
+
+  | Field | Meaning |
+  | --- | --- |
+  | `message` | The text to show (required, up to 240 characters) |
+  | `title` | A short heading (up to 60 characters) |
+  | `level` | `info` (default), `warning` or `alert` |
+  | `device_id` | The panels to show it on; leave out for all panels |
+
+  ```yaml
+  action: lvgl_panels.send_notification
+  data:
+    title: Water leak
+    message: Moisture detected under the kitchen sink
+    level: alert
+  ```
+
+- **Car alerts**, sent by the hub itself when the car is plugged in and when charging starts, finishes or stops before the charge limit. Turn them off under **Configure > Car**. Each panel shows them in its own language.
+
+How a panel treats each level:
+
+| Level | Banner | Sleeping screen |
+| --- | --- | --- |
+| `info`, `warning` | Disappears after eight seconds, or when tapped | Woken by day. At night the screen stays off and the notification waits in the list |
+| `alert` | Stays until tapped | Always woken |
+
+A woken screen turns off again after its usual sleep time. Night is when the sun is below the horizon, as for brightness.
+
+Notifications are sent once on `<base>/panel/<id>/notify` and are not retained, so a panel that is offline at that moment does not receive them. The list is kept in the panel's memory and is empty after a restart. There is no sound and there are no buttons on a notification.
+
+```json
+{"id":"n7","level":"alert","wake":true,"title":"Water leak","message":"Moisture detected under the kitchen sink"}
+```
+
+The hub's own notifications carry a `code` (for example `car_charging_finished`) instead of text, which the panel translates.
+
 ## Display behaviour
 
 Each panel's screen timeout, sleep timer and brightness are published on `<base>/panel/<id>/state/display`:
@@ -230,6 +276,8 @@ The energy page follows the layout of Home Assistant's energy distribution card 
 ## Weather and idle screen
 
 Every panel shows the weather in its status bar and on its idle screen, a clock plus weather that appears after two minutes without touch.
+
+The idle screen keeps moving so that nothing burns in: the clock drifts slowly all the time, and the clock and the weather swap sides every five minutes.
 
 ![Idle screen](docs/images/idle-en.png)
 

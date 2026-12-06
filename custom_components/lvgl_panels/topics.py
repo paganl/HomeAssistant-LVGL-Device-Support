@@ -75,6 +75,10 @@ class Topics:
         """Retained topic for the weather, shared by all panels."""
         return f"{self.base}/shared/weather"
 
+    def notify(self, panel_id: str) -> str:
+        """Topic for notifications to a panel. Not retained."""
+        return f"{self.base}/panel/{panel_id}/notify"
+
     def ack(self, panel_id: str) -> str:
         """Command result topic for a panel."""
         return f"{self.base}/panel/{panel_id}/ack"

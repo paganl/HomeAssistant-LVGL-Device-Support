@@ -32,6 +32,7 @@ from .const import (
     CONF_BRIGHTNESS_DAY,
     CONF_BRIGHTNESS_NIGHT,
     CONF_CAR,
+    CONF_CAR_NOTIFY,
     CONF_CLIMATE,
     CONF_ENERGY,
     CONF_FAVOURITE_LIGHTS,
@@ -201,13 +202,17 @@ class LvglPanelsOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Set the car's entities, one per value shown on the page."""
         if user_input is not None:
-            return self._save(CONF_CAR, {k: v for k, v in user_input.items() if v})
+            return self._save(
+                CONF_CAR,
+                {k: v for k, v in user_input.items() if v or k == CONF_CAR_NOTIFY},
+            )
         schema: dict[Any, Any] = {
             vol.Optional(role): _entities(VALUE_DOMAINS) for role in CAR_SENSOR_ROLES
         }
         schema.update(
             {vol.Optional(role): _entities(ACTION_DOMAINS) for role in CAR_ACTION_ROLES}
         )
+        schema[vol.Optional(CONF_CAR_NOTIFY, default=True)] = bool
         return self._roles_form("car", CONF_CAR, schema)
 
     async def async_step_winder(

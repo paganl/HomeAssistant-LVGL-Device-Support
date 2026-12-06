@@ -47,6 +47,16 @@ void ui_set_idle_timeout(int seconds);
 void ui_set_sleep_timeout(int seconds);
 void ui_set_brightness(int percent);
 
+/* Whether the screen is off, and turning it back on (it goes off again after
+ * the usual time). */
+bool ui_is_asleep(void);
+void ui_wake(void);
+
+/* Notifications: a banner, a bell in the status bar and a list of recent ones. */
+void notify_init(lv_obj_t *status_bar, int width, int height);
+void notify_show(const cJSON *model);
+void notify_open_list(void);
+
 /* Weather: status bar widget, idle screen and the icons. */
 void weather_status_create(lv_obj_t *status_bar);
 void weather_idle_create(int width, int height);

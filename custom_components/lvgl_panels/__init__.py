@@ -2,19 +2,81 @@
 
 from __future__ import annotations
 
+import voluptuous as vol
+
 from homeassistant.components import mqtt
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import device_registry as dr
+from homeassistant.const import ATTR_DEVICE_ID, Platform
+from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.exceptions import ConfigEntryNotReady, ServiceValidationError
+from homeassistant.helpers import config_validation as cv, device_registry as dr
+from homeassistant.helpers.typing import ConfigType
 
-from .const import CONF_BASE_TOPIC, DOMAIN
+from .const import ATTR_LEVEL, CONF_BASE_TOPIC, DOMAIN, SERVICE_SEND_NOTIFICATION
 from .hub import PanelHub
+from .pages.notify import LEVEL_INFO, LEVELS, MAX_MESSAGE, MAX_TITLE
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.SENSOR]
+PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.NOTIFY, Platform.SENSOR]
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+ATTR_MESSAGE = "message"
+ATTR_TITLE = "title"
+SEND_NOTIFICATION_SCHEMA = vol.Schema(
+    {
+        vol.Required(ATTR_MESSAGE): vol.All(cv.string, vol.Length(1, MAX_MESSAGE)),
+        vol.Optional(ATTR_TITLE): vol.All(cv.string, vol.Length(max=MAX_TITLE)),
+        vol.Optional(ATTR_LEVEL, default=LEVEL_INFO): vol.In(LEVELS),
+        vol.Optional(ATTR_DEVICE_ID): vol.All(cv.ensure_list, [cv.string]),
+    }
+)
 
 type LvglPanelsConfigEntry = ConfigEntry[PanelHub]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration's action."""
+
+    async def send_notification(call: ServiceCall) -> None:
+        """Show a notification on the chosen panels, or on all of them."""
+        entries = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not entries:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="not_loaded"
+            )
+        hub: PanelHub = entries[0].runtime_data
+        panel_ids: list[str] | None = None
+        if device_ids := call.data.get(ATTR_DEVICE_ID):
+            device_reg = dr.async_get(hass)
+            panel_ids = []
+            for device_id in device_ids:
+                device = device_reg.async_get(device_id)
+                panel_id = next(
+                    (
+                        identifier
+                        for domain, identifier in (device.identifiers if device else ())
+                        if domain == DOMAIN and identifier in hub.panels
+                    ),
+                    None,
+                )
+                if panel_id is None:
+                    raise ServiceValidationError(
+                        translation_domain=DOMAIN,
+                        translation_key="not_a_panel",
+                        translation_placeholders={"device": device_id},
+                    )
+                panel_ids.append(panel_id)
+        await hub.async_notify(
+            level=call.data[ATTR_LEVEL],
+            message=call.data[ATTR_MESSAGE],
+            title=call.data.get(ATTR_TITLE),
+            panel_ids=panel_ids,
+        )
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_SEND_NOTIFICATION, send_notification, SEND_NOTIFICATION_SCHEMA
+    )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LvglPanelsConfigEntry) -> bool:

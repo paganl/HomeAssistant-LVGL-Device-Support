@@ -74,7 +74,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -86,6 +86,10 @@ int main(int argc, char **argv)
             lights_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--light") == 0) {
             light = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--notify") == 0) {
+            notify = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--seconds") == 0) {
+            seconds = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--toast") == 0) {
             toast = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--brightness") == 0) {
@@ -136,6 +140,24 @@ int main(int argc, char **argv)
     } else if (toast == 2) {
         ui_toast("No response from Home Assistant", true);
     }
+    if (notify != 0) {
+        /* 1 a car notification, 2 an alert, 3 the list of recent ones. */
+        extern void panel_inject(const char *suffix, const char *payload);
+        panel_inject("notify", "{\"id\":\"n1\",\"level\":\"info\",\"wake\":true,"
+                               "\"title\":\"Laundry\",\"message\":\"The washing machine has finished\"}");
+        panel_inject("notify", "{\"id\":\"n2\",\"level\":\"warning\",\"wake\":true,"
+                               "\"message\":\"The back door has been open for ten minutes\"}");
+        if (notify == 2) {
+            panel_inject("notify", "{\"id\":\"n3\",\"level\":\"alert\",\"wake\":true,"
+                                   "\"title\":\"Water leak\",\"message\":\"Moisture detected under the kitchen sink\"}");
+        } else {
+            panel_inject("notify", "{\"id\":\"n3\",\"level\":\"info\",\"wake\":true,"
+                                   "\"code\":\"car_charging_finished\"}");
+        }
+        if (notify == 3) {
+            notify_open_list();
+        }
+    }
     if (brightness != 0) {
         ui_set_brightness(brightness);
     }
@@ -149,7 +171,7 @@ int main(int argc, char **argv)
         page_music_show_view(music_view);
     }
 
-    for (int i = 0; i < 60; i++) {
+    for (int i = 0; i < 60 * seconds; i++) {
         now_ms += 16;
         lv_timer_handler();
     }
