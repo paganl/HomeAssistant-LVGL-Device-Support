@@ -147,7 +147,16 @@ static void idle_tick(lv_timer_t *timer)
     }
     if (lv_obj_is_hidden(idle_screen)) {
         seconds_shown = 0;
-        if (idle_seconds > 0 && inactive > (uint32_t)idle_seconds * 1000) {
+        /* While this panel is playing music the idle screen stays away, so
+         * that what is playing and its controls stay in view. A screen that
+         * is set to go dark still does, after both waits. */
+        bool playing = page_music_playing_here();
+        if (idle_seconds > 0 && playing) {
+            if (sleep_seconds > 0 &&
+                inactive > (uint32_t)(idle_seconds + sleep_seconds) * 1000) {
+                set_asleep(true);
+            }
+        } else if (idle_seconds > 0 && inactive > (uint32_t)idle_seconds * 1000) {
             ui_show_idle(true);
         } else if (idle_seconds == 0 && sleep_seconds > 0 &&
                    inactive > (uint32_t)sleep_seconds * 1000) {

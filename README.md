@@ -178,7 +178,7 @@ The keyboard is the graphics library's own, with letters, digits and common punc
 
 ### Album art
 
-The now-playing view shows the cover of what is playing as the background of the left card, with the equaliser over it. Without a cover it shows the drawn disc.
+The now-playing view shows the cover of what is playing as the backdrop of the page. The cover stands on the left, as tall as the page, and dissolves to the right into a faint, blurred copy of itself that fills the rest of the page, so it has no edge. The equaliser stands over it. Without a cover the page shows a card with the drawn disc.
 
 ![Album art](docs/images/music-art-en.png)
 
@@ -328,6 +328,8 @@ The energy page is laid out like Home Assistant's energy distribution card, thre
 ## Weather and idle screen
 
 Every panel shows the weather in its status bar and on its idle screen, which appears after two minutes without touch. The idle screen has two layouts.
+
+The idle screen stays away while the panel itself is playing music: that is, while the player the music page is set to is playing. A player the page only switched to because music started on it elsewhere does not count, until it is worked from the panel (play, pause, volume, or choosing something to play). When the music stops, the idle screen appears as usual. A screen that is set to go dark still goes dark.
 
 **By day:** a large clock and the date, the weather, and the chance of rain for the next four hours. Each bar's fill is in true proportion (a full bar is 100%), with a sliver for any chance above nothing so a small one still shows. On the right are up to three lines on what matters now: what is playing, the newest unread notification, and the car's charge. The background follows the sky: blue on a clear day, slate under cloud.
 

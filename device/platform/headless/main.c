@@ -41,6 +41,21 @@ static void subscribe(const char *filter, int qos)
     printf("subscribe %s\n", filter);
 }
 
+/* --cover: a file of PANEL_ART_SIZE squared pixels of red, green and blue,
+ * handed over as the cover of what is playing. */
+static const char *cover_path;
+
+static void fetch_cover(const char *url, int size)
+{
+    static uint8_t pixels[PANEL_ART_SIZE * PANEL_ART_SIZE * 3];
+    FILE *file = fopen(cover_path, "rb");
+    bool read = file != NULL && fread(pixels, 1, sizeof(pixels), file) == sizeof(pixels);
+    if (file != NULL) {
+        fclose(file);
+    }
+    panel_art_ready(url, read ? pixels : NULL, size);
+}
+
 static int write_bmp(const char *path, const uint8_t *pixels, int width, int height)
 {
     int row = (width * 3 + 3) & ~3;
@@ -92,6 +107,8 @@ int main(int argc, char **argv)
             night = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--hide") == 0) {
             hide = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--cover") == 0) {
+            cover_path = argv[i + 1];
         } else if (strcmp(argv[i], "--music-follow") == 0) {
             follow = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--notify") == 0) {
@@ -157,6 +174,14 @@ int main(int argc, char **argv)
         panel_inject_shared("winder/state", "{\"available\":false}");
     }
     ui_set_night(night != 0);
+    if (cover_path != NULL) {
+        extern void panel_inject_shared(const char *suffix, const char *payload);
+        panel_set_art_fetcher(fetch_cover);
+        panel_inject_shared("media/p1/state",
+                            "{\"available\":true,\"state\":\"playing\",\"title\":\"Blue in Green\","
+                            "\"artist\":\"Miles Davis\",\"album\":\"Kind of Blue\",\"duration\":337,"
+                            "\"position\":94,\"volume\":40,\"image\":\"http://cover\"}");
+    }
     if (follow != 0) {
         /* The player on show stops and another starts, as when music is
          * started from another device: the page should follow it. */

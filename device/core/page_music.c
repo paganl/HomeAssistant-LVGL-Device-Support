@@ -1,8 +1,11 @@
 /* The music page: pick a player, pick something to play, see what is playing. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+
+#include "src/misc/cache/instance/lv_image_cache.h"
 
 #include "i18n.h"
 #include "icons.h"
@@ -50,6 +53,7 @@ static player_t players[MAX_PLAYERS];
 static int player_count;
 static bool players_listed;
 static int selected;
+static bool followed; /* the player on show was chosen by following the music */
 static item_t items[TAB_COUNT][MAX_ITEMS];
 static int item_count[TAB_COUNT];
 
@@ -67,7 +71,11 @@ static int eq_max = EQ_MAX;
 /* Album art: one cover at a time, the one for the player on show. */
 static panel_art_fetch_t art_fetch;
 static uint8_t art_pixels[PANEL_ART_SIZE * PANEL_ART_SIZE * 3];
-static lv_image_dsc_t art_image;
+/* The cover as the backdrop of the page: see backdrop_make. */
+static uint8_t *backdrop_pixels;
+static int backdrop_width, backdrop_height;
+static char backdrop_of[320]; /* the address the backdrop was made from */
+static lv_image_dsc_t backdrop_image;
 static char art_have[320];   /* the address art_pixels came from */
 static char art_asked[320];  /* the address last asked for */
 static lv_obj_t *title_label, *artist_label, *album_label;
@@ -253,6 +261,7 @@ static void transport_clicked(lv_event_t *event)
         player->state = playing ? PLAY_PAUSED : PLAY_PLAYING;
         refresh_now();
     }
+    followed = false; /* worked from this panel: it is this panel's player now */
     panel_send_command("music", action, player->key, "null");
 }
 
@@ -265,6 +274,7 @@ static void mute_clicked(lv_event_t *event)
     }
     player->muted = !player->muted;
     refresh_now();
+    followed = false; /* worked from this panel: it is this panel's player now */
     panel_send_command("music", "mute", player->key, player->muted ? "true" : "false");
 }
 
@@ -277,6 +287,7 @@ static void volume_released(lv_event_t *event)
     player->volume = lv_slider_get_value(lv_event_get_target_obj(event));
     char value[8];
     snprintf(value, sizeof(value), "%d", player->volume);
+    followed = false; /* worked from this panel: it is this panel's player now */
     panel_send_command("music", "set_volume", player->key, value);
 }
 
@@ -325,19 +336,147 @@ void panel_art_ready(const char *url, const uint8_t *rgb, int size)
         art_pixels[3 * i + 1] = rgb[3 * i + 1];
         art_pixels[3 * i + 2] = rgb[3 * i];
     }
-    art_image.header.magic = LV_IMAGE_HEADER_MAGIC;
-    art_image.header.cf = LV_COLOR_FORMAT_RGB888;
-    art_image.header.w = PANEL_ART_SIZE;
-    art_image.header.h = PANEL_ART_SIZE;
-    art_image.header.stride = PANEL_ART_SIZE * 3;
-    art_image.data = art_pixels;
-    art_image.data_size = sizeof(art_pixels);
     snprintf(art_have, sizeof(art_have), "%s", url);
     const player_t *player = current();
     if (root != NULL && view == VIEW_NOW && player != NULL &&
         strcmp(player->image, art_have) == 0) {
         queue_rebuild();
     }
+}
+
+/* One pixel of a square picture of side `size`, between its samples. */
+static void sample(const uint8_t *pixels, int size, float x, float y, float out[3])
+{
+    if (x < 0) {
+        x = 0;
+    }
+    if (y < 0) {
+        y = 0;
+    }
+    int x0 = (int)x, y0 = (int)y;
+    if (x0 > size - 2) {
+        x0 = size - 2;
+        x = (float)(size - 1);
+    }
+    if (y0 > size - 2) {
+        y0 = size - 2;
+        y = (float)(size - 1);
+    }
+    float fx = x - (float)x0, fy = y - (float)y0;
+    const uint8_t *a = pixels + 3 * (y0 * size + x0), *b = a + 3 * size;
+    for (int c = 0; c < 3; c++) {
+        float top = (float)a[c] + ((float)a[3 + c] - (float)a[c]) * fx;
+        float bottom = (float)b[c] + ((float)b[3 + c] - (float)b[c]) * fx;
+        out[c] = top + (bottom - top) * fy;
+    }
+}
+
+/* Make the backdrop of the page from the cover in hand: the cover itself on
+ * the left, as tall as the page, dissolving to the right into a faint and
+ * blurred copy of itself that fills the page. So the picture has no edge,
+ * and the text beside it stands on a dark ground. */
+#define WASH_SIZE (PANEL_ART_SIZE / 8)
+static bool backdrop_make(int width, int height)
+{
+    if (backdrop_pixels != NULL && backdrop_width == width && backdrop_height == height &&
+        strcmp(backdrop_of, art_have) == 0) {
+        return true;
+    }
+    if (backdrop_pixels == NULL || backdrop_width != width || backdrop_height != height) {
+        free(backdrop_pixels);
+        backdrop_pixels = malloc((size_t)width * height * 3);
+        if (backdrop_pixels == NULL) {
+            return false;
+        }
+        backdrop_width = width;
+        backdrop_height = height;
+    }
+
+    /* The blurred copy: the cover at an eighth of its size, smoothed. */
+    static uint8_t wash[WASH_SIZE * WASH_SIZE * 3], scratch[WASH_SIZE * WASH_SIZE * 3];
+    for (int y = 0; y < WASH_SIZE; y++) {
+        for (int x = 0; x < WASH_SIZE; x++) {
+            int sum[3] = {0, 0, 0};
+            for (int j = 0; j < 8; j++) {
+                const uint8_t *row = art_pixels + 3 * ((y * 8 + j) * PANEL_ART_SIZE + x * 8);
+                for (int i = 0; i < 8 * 3; i++) {
+                    sum[i % 3] += row[i];
+                }
+            }
+            for (int c = 0; c < 3; c++) {
+                wash[3 * (y * WASH_SIZE + x) + c] = (uint8_t)(sum[c] / 64);
+            }
+        }
+    }
+    for (int pass = 0; pass < 4; pass++) {
+        /* Across on even passes, down on odd ones. */
+        int step = pass % 2 == 0 ? 1 : WASH_SIZE;
+        const uint8_t *from = pass % 2 == 0 ? wash : scratch;
+        uint8_t *to = pass % 2 == 0 ? scratch : wash;
+        for (int y = 0; y < WASH_SIZE; y++) {
+            for (int x = 0; x < WASH_SIZE; x++) {
+                int along = pass % 2 == 0 ? x : y;
+                int sum[3] = {0, 0, 0}, count = 0;
+                for (int d = -2; d <= 2; d++) {
+                    if (along + d < 0 || along + d >= WASH_SIZE) {
+                        continue;
+                    }
+                    const uint8_t *pixel = from + 3 * (y * WASH_SIZE + x + d * step);
+                    sum[0] += pixel[0];
+                    sum[1] += pixel[1];
+                    sum[2] += pixel[2];
+                    count++;
+                }
+                for (int c = 0; c < 3; c++) {
+                    to[3 * (y * WASH_SIZE + x) + c] = (uint8_t)(sum[c] / count);
+                }
+            }
+        }
+    }
+
+    lv_color_t ground_color = UI_COLOR_BG;
+    const float ground[3] = {ground_color.blue, ground_color.green, ground_color.red};
+    const float wash_strength = 0.26f;
+    int side = height; /* the cover is a square as tall as the page */
+    float full = 0.29f * (float)side, run = 0.58f * (float)side;
+    float wash_scale = (float)WASH_SIZE / (float)width;
+    float cover_scale = (float)PANEL_ART_SIZE / (float)side;
+    for (int y = 0; y < height; y++) {
+        /* The cover dims towards the bottom, where the equaliser stands. */
+        float down = 1.0f - ((float)y - 0.6f * (float)side) / (0.55f * (float)side);
+        down = down > 1.0f ? 1.0f : down < 0.2f ? 0.2f : down;
+        uint8_t *out = backdrop_pixels + (size_t)3 * y * width;
+        for (int x = 0; x < width; x++, out += 3) {
+            float pixel[3], color[3];
+            sample(wash, WASH_SIZE, (float)x * wash_scale - 0.5f,
+                   ((float)y + (float)(width - height) / 2) * wash_scale - 0.5f, color);
+            for (int c = 0; c < 3; c++) {
+                pixel[c] = ground[c] + (color[c] - ground[c]) * wash_strength;
+            }
+            float across = (float)x < full ? 1.0f : 1.0f - ((float)x - full) / run;
+            if (x < side && across > 0) {
+                float alpha = ((float)x < full ? 1.0f : across * sqrtf(across)) * down;
+                sample(art_pixels, PANEL_ART_SIZE, (float)x * cover_scale, (float)y * cover_scale,
+                       color);
+                for (int c = 0; c < 3; c++) {
+                    pixel[c] += (color[c] - pixel[c]) * alpha;
+                }
+            }
+            out[0] = (uint8_t)pixel[0];
+            out[1] = (uint8_t)pixel[1];
+            out[2] = (uint8_t)pixel[2];
+        }
+    }
+    backdrop_image.header.magic = LV_IMAGE_HEADER_MAGIC;
+    backdrop_image.header.cf = LV_COLOR_FORMAT_RGB888;
+    backdrop_image.header.w = (uint32_t)width;
+    backdrop_image.header.h = (uint32_t)height;
+    backdrop_image.header.stride = (uint32_t)width * 3;
+    backdrop_image.data = backdrop_pixels;
+    backdrop_image.data_size = (uint32_t)width * height * 3;
+    lv_image_cache_drop(&backdrop_image);
+    snprintf(backdrop_of, sizeof(backdrop_of), "%s", art_have);
+    return true;
 }
 
 /* A colour along the run from blue through violet to pink. */
@@ -360,32 +499,26 @@ static void build_now(int width, int height)
     }
     const int margin = 16, art = 300, card_h = height - 8;
 
-    /* The left card stands in for album art: a disc, and an equaliser. */
+    /* With a cover in hand it is the backdrop of the whole page, and the
+     * equaliser stands on it. Without one a card stands in for it: a disc,
+     * and the equaliser. */
+    bool cover = art_shown(player) &&
+                 backdrop_make(lv_obj_get_width(root), lv_obj_get_height(root));
+    if (cover) {
+        lv_obj_t *backdrop = lv_image_create(root);
+        lv_image_set_src(backdrop, &backdrop_image);
+        lv_obj_set_pos(backdrop, 0, 0);
+    }
     lv_obj_t *card = box(root, margin, 8, art, card_h);
-    lv_obj_set_style_radius(card, 16, 0);
-    lv_obj_set_style_bg_color(card, UI_COLOR_CARD, 0);
-    lv_obj_set_style_bg_grad_color(card, lv_color_hex(0x2c2052), 0);
-    lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
-    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
-
     disc_icon = spinner = NULL;
-    if (art_shown(player)) {
-        /* The cover fills the card, behind the equaliser. It is a square as
-         * tall as the card, so its middle shows and its sides are cut off. */
-        lv_obj_set_style_clip_corner(card, true, 0);
-        lv_obj_t *cover = lv_image_create(card);
-        lv_image_set_src(cover, &art_image);
-        lv_obj_center(cover);
-        /* Darken the lower part so that the bars stand out on any picture. */
-        lv_obj_t *shade = box(card, 0, card_h - 230, art, 230);
-        lv_obj_set_style_bg_color(shade, lv_color_black(), 0);
-        lv_obj_set_style_bg_grad_color(shade, lv_color_black(), 0);
-        lv_obj_set_style_bg_grad_dir(shade, LV_GRAD_DIR_VER, 0);
-        lv_obj_set_style_bg_main_opa(shade, LV_OPA_TRANSP, 0);
-        lv_obj_set_style_bg_grad_opa(shade, LV_OPA_80, 0);
-        lv_obj_set_style_bg_opa(shade, LV_OPA_COVER, 0);
+    if (cover) {
         eq_max = EQ_MAX;
     } else {
+        lv_obj_set_style_radius(card, 16, 0);
+        lv_obj_set_style_bg_color(card, UI_COLOR_CARD, 0);
+        lv_obj_set_style_bg_grad_color(card, lv_color_hex(0x2c2052), 0);
+        lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
         const int disc = 124, disc_y = 34;
         lv_obj_t *plate = box(card, (art - disc) / 2, disc_y, disc, disc);
         lv_obj_set_style_radius(plate, LV_RADIUS_CIRCLE, 0);
@@ -524,6 +657,7 @@ static void item_clicked(lv_event_t *event)
     if (player != NULL) {
         char value[20];
         snprintf(value, sizeof(value), "\"%s\"", item->key);
+        followed = false;
         panel_send_command("music", "play_item", player->key, value);
     }
     show_view(VIEW_NOW);
@@ -532,6 +666,7 @@ static void item_clicked(lv_event_t *event)
 static void player_clicked(lv_event_t *event)
 {
     selected = (int)(intptr_t)lv_event_get_user_data(event);
+    followed = false;
     show_view(VIEW_NOW);
 }
 
@@ -766,6 +901,7 @@ static void result_clicked(lv_event_t *event)
     if (player != NULL) {
         char value[20];
         snprintf(value, sizeof(value), "\"%s\"", result->key);
+        followed = false;
         panel_send_command("music", "play_item", player->key, value);
     }
     show_view(VIEW_NOW);
@@ -1096,6 +1232,7 @@ void page_music_set_player(const char *key, const cJSON *model)
     if (player->state == PLAY_PLAYING && before != PLAY_PLAYING && player != current() &&
         current() != NULL && current()->state != PLAY_PLAYING) {
         selected = (int)(player - players);
+        followed = true;
         if (root != NULL) {
             queue_rebuild();
         }
@@ -1140,6 +1277,15 @@ void page_music_demo_search(const char *text)
 {
     snprintf(search_text, sizeof(search_text), "%s", text);
     snprintf(search_asked, sizeof(search_asked), "%s", text);
+}
+
+/* Whether this panel is itself playing music: the player it is set to is
+ * playing. A player that was only put on show because music started on it
+ * elsewhere does not count, until it is worked from this panel. */
+bool page_music_playing_here(void)
+{
+    const player_t *player = current();
+    return player != NULL && player->available && player->state == PLAY_PLAYING && !followed;
 }
 
 /* What is playing, on the player on show if it is playing, else on any. */

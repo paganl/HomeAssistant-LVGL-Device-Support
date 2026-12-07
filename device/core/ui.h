@@ -91,6 +91,7 @@ void idle_drift(int elapsed_ms);
 /* What other parts of the panel know, for the idle screen. Each returns
  * false when there is nothing to show. */
 bool page_music_now_playing(const char **title, const char **artist, const char **player);
+bool page_music_playing_here(void);
 bool page_car_summary(double *level, bool *charging, double *finish_at);
 bool page_energy_summary(double *used, double *solar, double *grid, double *battery);
 const char *notify_latest_unread(void);
