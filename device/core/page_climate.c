@@ -453,6 +453,7 @@ void page_climate_update(const cJSON *model)
         zone->step = number_or_nan(item, "step");
         zone->humidity = number_or_nan(item, "humidity");
     }
+    ui_set_page_empty("climate", zone_count == 0);
     if (root != NULL) {
         rebuild();
     }

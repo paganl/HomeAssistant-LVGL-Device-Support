@@ -671,6 +671,7 @@ void page_music_set_players(const cJSON *model)
         }
         player_count++;
     }
+    ui_set_page_empty("music", player_count == 0);
     if (root != NULL) {
         rebuild();
     }
@@ -747,4 +748,25 @@ void page_music_set_library(const cJSON *model)
     if (root != NULL && view == VIEW_BROWSE) {
         rebuild();
     }
+}
+
+/* What is playing, on the player on show if it is playing, else on any. */
+bool page_music_now_playing(const char **title, const char **artist, const char **player)
+{
+    const player_t *found = current();
+    if (found == NULL || !found->available || found->state != PLAY_PLAYING) {
+        found = NULL;
+        for (int i = 0; i < player_count && found == NULL; i++) {
+            if (players[i].available && players[i].state == PLAY_PLAYING) {
+                found = &players[i];
+            }
+        }
+    }
+    if (found == NULL) {
+        return false;
+    }
+    *title = found->title[0] != '\0' ? found->title : tr(STR_PLAYING);
+    *artist = found->artist;
+    *player = found->name;
+    return true;
 }
