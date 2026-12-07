@@ -14,6 +14,14 @@ static lv_obj_t *tileview;
 static lv_obj_t *dots;
 static lv_obj_t *message_label;
 static int page_count;
+/* Each page in the hub's order: its tile, its dot, and whether it has
+ * anything to show. A page is shown until it is known to be empty. */
+static struct {
+    char name[12];
+    lv_obj_t *tile;
+    lv_obj_t *dot;
+    bool empty;
+} slots[MAX_PAGES];
 static bool has_climate;
 static bool has_music;
 static bool has_lights;
@@ -61,10 +69,99 @@ static void update_dots(void)
         return;
     }
     lv_obj_t *active = lv_tileview_get_tile_active(tileview);
-    int index = active != NULL ? (int)lv_obj_get_index(active) : 0;
-    for (int i = 0; i < (int)lv_obj_get_child_count(dots); i++) {
-        lv_obj_set_style_bg_opa(lv_obj_get_child(dots, i),
-                                i == index ? LV_OPA_COVER : LV_OPA_30, 0);
+    for (int i = 0; i < page_count; i++) {
+        lv_obj_set_style_bg_opa(slots[i].dot, slots[i].tile == active ? LV_OPA_COVER : LV_OPA_30,
+                                0);
+    }
+}
+
+/* A page is left out while it is empty, unless every page is: then the first
+ * stays, so there is something to look at. */
+static bool page_shown(int index)
+{
+    if (!slots[index].empty) {
+        return true;
+    }
+    for (int i = 0; i < page_count; i++) {
+        if (!slots[i].empty) {
+            return false;
+        }
+    }
+    return index == 0;
+}
+
+/* Put the pages that have something to show side by side, in order, and
+ * stay on the page that was showing if it is still there. */
+static void arrange_pages(void)
+{
+    if (tileview == NULL) {
+        return;
+    }
+    lv_obj_t *active = lv_tileview_get_tile_active(tileview);
+    lv_obj_t *first = NULL;
+    bool active_shown = false;
+    int column = 0;
+    for (int i = 0; i < page_count; i++) {
+        bool shown = page_shown(i);
+        lv_obj_set_hidden(slots[i].tile, !shown);
+        lv_obj_set_hidden(slots[i].dot, !shown);
+        if (shown) {
+            lv_obj_set_pos(slots[i].tile, column++ * ui_width, 0);
+            if (first == NULL) {
+                first = slots[i].tile;
+            }
+            active_shown = active_shown || slots[i].tile == active;
+        } else {
+            /* Out of the way, so a swipe can never land on it. */
+            lv_obj_set_pos(slots[i].tile, 0, 4 * ui_height);
+        }
+    }
+    lv_obj_update_layout(tileview);
+    lv_obj_t *target = active_shown ? active : first;
+    if (target != NULL) {
+        lv_tileview_set_tile(tileview, target, LV_ANIM_OFF);
+    }
+    update_dots();
+}
+
+/* What each page last said about itself. It is kept apart from the pages on
+ * screen because a page can report before the hub has sent the page list,
+ * and the list can be sent again. */
+static struct {
+    char name[12];
+    bool empty;
+} reported[MAX_PAGES];
+static int reported_count;
+
+static bool reported_empty(const char *page)
+{
+    for (int i = 0; i < reported_count; i++) {
+        if (strcmp(reported[i].name, page) == 0) {
+            return reported[i].empty;
+        }
+    }
+    return false;
+}
+
+void ui_set_page_empty(const char *page, bool empty)
+{
+    int slot = 0;
+    while (slot < reported_count && strcmp(reported[slot].name, page) != 0) {
+        slot++;
+    }
+    if (slot == reported_count) {
+        if (reported_count == MAX_PAGES) {
+            return;
+        }
+        snprintf(reported[slot].name, sizeof(reported[slot].name), "%s", page);
+        reported_count++;
+    }
+    reported[slot].empty = empty;
+    for (int i = 0; i < page_count; i++) {
+        if (strcmp(slots[i].name, page) == 0 && slots[i].empty != empty) {
+            slots[i].empty = empty;
+            arrange_pages();
+        }
     }
 }
 
@@ -272,9 +369,13 @@ void ui_set_pages(const cJSON *pages)
         lv_obj_set_size(dot, 8, 8);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
         lv_obj_set_style_bg_color(dot, UI_COLOR_TEXT, 0);
+        snprintf(slots[page_count].name, sizeof(slots[page_count].name), "%s", page->valuestring);
+        slots[page_count].tile = tile;
+        slots[page_count].dot = dot;
+        slots[page_count].empty = reported_empty(page->valuestring);
         page_count++;
     }
-    update_dots();
+    arrange_pages();
     ui_show_message(page_count > 0 ? NULL : tr(STR_WAITING_FOR_HUB));
 }
 
@@ -287,8 +388,8 @@ void ui_set_state(const char *page, const cJSON *model)
 
 void ui_show_page(int index)
 {
-    if (tileview != NULL && index >= 0 && index < page_count) {
-        lv_tileview_set_tile_by_index(tileview, index, 0, LV_ANIM_OFF);
+    if (tileview != NULL && index >= 0 && index < page_count && page_shown(index)) {
+        lv_tileview_set_tile(tileview, slots[index].tile, LV_ANIM_OFF);
         update_dots();
     }
 }

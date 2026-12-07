@@ -253,6 +253,7 @@ void page_winder_set(const cJSON *model)
     winder.cycle_target = number_or_nan(model, "cycle_target");
     winder.next_cycle = number_or_nan(model, "next_cycle");
     winder.interval = number_or_nan(model, "interval");
+    ui_set_page_empty("winder", !winder.available);
     if (root != NULL) {
         rebuild();
     }

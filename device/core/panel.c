@@ -286,6 +286,7 @@ void panel_on_message(const char *name, const char *payload, size_t len)
             if (cJSON_IsNumber(level)) {
                 ui_set_brightness(level->valueint);
             }
+            ui_set_night(cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "night")));
             cJSON_Delete(model);
         }
     } else if (strcmp(suffix, "state/lights") == 0) {

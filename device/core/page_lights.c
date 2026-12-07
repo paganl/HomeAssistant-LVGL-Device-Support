@@ -524,6 +524,7 @@ void page_lights_set_rooms(const cJSON *model)
         }
         room_count++;
     }
+    ui_set_page_empty("lights", room_count == 0);
     if (root != NULL) {
         if (view == VIEW_DETAIL) {
             view = VIEW_GRID;

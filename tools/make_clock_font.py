@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Generate the large clock font used by the idle screen.
+"""Generate a large clock font for the idle screen.
 
 LVGL's built-in fonts stop at 48 px. This renders the digits and the colon
 from a TTF at a larger size and writes them as an LVGL font in C.
 
     pip install pillow
-    python tools/make_clock_font.py path/to/Montserrat-Medium.ttf
+    python tools/make_clock_font.py path/to/Montserrat-Medium.ttf \
+        --size 150 --name font_clock_xl --out device/core/fonts/font_clock_xl.c
 
 Montserrat-Medium.ttf ships with LVGL under scripts/generators/built_in_font/.
 """
@@ -25,6 +26,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("ttf", type=Path)
     parser.add_argument("--size", type=int, default=110)
+    parser.add_argument("--name", default=NAME, help="the font's name in C")
     parser.add_argument(
         "--out",
         type=Path,
@@ -91,7 +93,7 @@ static const lv_font_fmt_txt_dsc_t font_dsc = {{
     .bitmap_format = 0,
 }};
 
-const lv_font_t {NAME} = {{
+const lv_font_t {args.name} = {{
     .get_glyph_dsc = lv_font_get_glyph_dsc_fmt_txt,
     .get_glyph_bitmap = lv_font_get_bitmap_fmt_txt,
     .line_height = {tallest + 2},

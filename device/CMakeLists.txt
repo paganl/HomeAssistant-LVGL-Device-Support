@@ -50,7 +50,9 @@ add_library(panel_core STATIC
   core/weather.c
   core/notify.c
   core/weather_icon.c
-  core/fonts/font_clock.c
+  core/fonts/font_clock_xl.c
+  core/fonts/font_clock_ring.c
+  core/idle.c
   core/i18n.c
   core/demo.c)
 target_include_directories(panel_core PUBLIC core ${cjson_SOURCE_DIR})

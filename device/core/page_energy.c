@@ -327,6 +327,7 @@ void page_energy_set_today(const cJSON *model)
     today.battery_in_kwh = number_or(model, "battery_in_kwh", 0);
     today.battery_out_kwh = number_or(model, "battery_out_kwh", 0);
     today.consumption_kwh = number_or(model, "consumption_kwh", 0);
+    ui_set_page_empty("energy", !today.available);
     if (root != NULL) {
         rebuild();
     }
@@ -342,4 +343,16 @@ void page_energy_set_live(const cJSON *model)
     if (root != NULL) {
         rebuild();
     }
+}
+
+bool page_energy_summary(double *used, double *solar, double *grid, double *battery)
+{
+    if (!today.available) {
+        return false;
+    }
+    *used = today.consumption_kwh;
+    *solar = today.has_solar ? today.solar_kwh : NAN;
+    *grid = today.import_kwh;
+    *battery = today.has_battery ? today.battery_out_kwh : NAN;
+    return true;
 }
