@@ -120,11 +120,15 @@ static uint8_t *fetch(const char *url, int size)
     curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
     curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
     CURLcode result = curl_easy_perform(curl);
+    long status = 0;
+    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
     curl_easy_cleanup(curl);
 
     uint8_t *pixels = NULL;
     if (result != CURLE_OK) {
-        fprintf(stderr, "art: %s\n", curl_easy_strerror(result));
+        /* Say which address and what the server answered, so that a cover
+         * that does not appear can be traced. */
+        fprintf(stderr, "art: %s (HTTP %ld) for %s\n", curl_easy_strerror(result), status, url);
     } else {
         int width = 0, height = 0, channels = 0;
         if (!stbi_info_from_memory(download.data, (int)download.length, &width, &height,

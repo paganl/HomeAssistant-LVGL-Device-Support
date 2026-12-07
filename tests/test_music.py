@@ -235,7 +235,7 @@ async def test_cover_address(hass: HomeAssistant, mqtt_mock, config_entry) -> No
     # Music Assistant's picture service is asked for a small JPEG.
     assert (
         await image("http://10.0.0.3:8095/imageproxy/abc123?size=512&fmt=png")
-        == "http://10.0.0.3:8095/imageproxy/abc123?size=420&fmt=jpg"
+        == "http://10.0.0.3:8095/imageproxy/abc123?size=512&fmt=jpg"
     )
     # A picture elsewhere on the web is passed on as it is.
     assert (
@@ -274,7 +274,7 @@ async def test_cover_address_from_the_player(
     await _tick(hass)
     state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
     assert (
-        state["image"] == "http://10.0.0.3:8095/imageproxy/fromplayer?size=420&fmt=jpg"
+        state["image"] == "http://10.0.0.3:8095/imageproxy/fromplayer?size=512&fmt=jpg"
     )
     assert "token" not in json.dumps(state)
 

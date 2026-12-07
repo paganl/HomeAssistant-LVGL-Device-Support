@@ -184,7 +184,7 @@ The now-playing view shows the cover of what is playing as the background of the
 
 The panel fetches the picture itself, so Home Assistant does no work for it and no picture travels over MQTT:
 
-1. The hub adds `image` to the player's state: the address of the cover, or `null`. It uses the player's own address for the picture. For Music Assistant that is its server's picture service, which needs no login; the hub asks it for a 420-pixel JPEG by setting `size` and `fmt` in the address.
+1. The hub adds `image` to the player's state: the address of the cover, or `null`. It uses the player's own address for the picture. For Music Assistant that is its server's picture service, which needs no login; the hub asks it for a 512-pixel JPEG (the service accepts only a few fixed sizes) by setting `size` and `fmt` in the address.
 2. The panel fetches that address, decodes the JPEG or PNG, takes the middle square and scales it to the height of the card; the card shows the middle of it.
 
 What this needs and where it stops:
