@@ -81,6 +81,24 @@ if(PANEL_BUILD_SIM)
     target_include_directories(lvgl PUBLIC ${SDL2_INCLUDE_DIRS})
     target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
   endif()
-  add_executable(panel_sim platform/sim/main.c platform/sim/touch.c)
+  add_executable(panel_sim platform/sim/main.c platform/sim/touch.c platform/sim/art.c)
   target_link_libraries(panel_sim PRIVATE panel_core PkgConfig::MOSQUITTO m)
+
+  # Album art needs libcurl to fetch covers. Without it the panel still
+  # builds, and the music page keeps its drawn disc.
+  find_package(CURL)
+  if(CURL_FOUND)
+    find_package(Threads REQUIRED)
+    # stb_image: a one-file JPEG and PNG decoder, public domain.
+    FetchContent_Declare(stb
+      GIT_REPOSITORY https://github.com/nothings/stb.git
+      GIT_TAG 6b5799bae8a1fe3792691ef4b72ae26434c3e799)
+    FetchContent_MakeAvailable(stb)
+    target_compile_definitions(panel_sim PRIVATE PANEL_HAVE_ART)
+    target_include_directories(panel_sim SYSTEM PRIVATE ${stb_SOURCE_DIR})
+    target_link_libraries(panel_sim PRIVATE CURL::libcurl Threads::Threads)
+    message(STATUS "Album art: enabled")
+  else()
+    message(STATUS "Album art: disabled (libcurl not found)")
+  endif()
 endif()

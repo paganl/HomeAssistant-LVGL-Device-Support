@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl2-dev libmosquitto-dev
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build libsdl2-dev libmosquitto-dev libcurl4-openssl-dev
       - run: cmake -S device -B build -G Ninja
       - run: cmake --build build
       - run: |

@@ -38,6 +38,8 @@ MAX_CLIMATE_ZONES: Final = 4
 
 PAGE_MUSIC: Final = "music"
 MAX_MUSIC_PLAYERS: Final = 8
+# The cover a panel is pointed to, in pixels along each side.
+MUSIC_ART_SIZE: Final = 420
 MUSIC_LIBRARY_LIMIT: Final = 50
 MUSIC_LIBRARY_REFRESH_MINUTES: Final = 30
 MUSIC_ASSISTANT_DOMAIN: Final = "music_assistant"

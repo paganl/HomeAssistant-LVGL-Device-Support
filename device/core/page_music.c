@@ -32,6 +32,7 @@ typedef struct {
     double position_at;
     int volume;
     bool muted;
+    char image[320]; /* where the cover can be fetched from; empty if none */
 } player_t;
 
 typedef struct {
@@ -61,6 +62,14 @@ static lv_timer_t *progress_timer;
 
 /* Widgets of the now-playing view, NULL in the other views. */
 static lv_obj_t *eq_bars[EQ_BARS];
+static int eq_max = EQ_MAX;
+
+/* Album art: one cover at a time, the one for the player on show. */
+static panel_art_fetch_t art_fetch;
+static uint8_t art_pixels[PANEL_ART_SIZE * PANEL_ART_SIZE * 3];
+static lv_image_dsc_t art_image;
+static char art_have[320];   /* the address art_pixels came from */
+static char art_asked[320];  /* the address last asked for */
 static lv_obj_t *title_label, *artist_label, *album_label;
 static lv_obj_t *progress_bar, *elapsed_label, *duration_label;
 static lv_obj_t *play_icon, *mute_icon, *volume_slider;
@@ -200,8 +209,12 @@ static void refresh_now(void)
     lv_obj_set_style_text_color(title_label, has_track || active ? UI_COLOR_TEXT : UI_COLOR_MUTED,
                                 0);
     lv_obj_set_style_outline_opa(play_button, playing ? LV_OPA_30 : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_arc_opa(spinner, playing ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_INDICATOR);
-    lv_obj_set_style_text_color(disc_icon, active ? UI_COLOR_TEXT : UI_COLOR_MUTED, 0);
+    if (spinner != NULL) {
+        /* There is no disc while a cover is showing. */
+        lv_obj_set_style_arc_opa(spinner, playing ? LV_OPA_COVER : LV_OPA_TRANSP,
+                                 LV_PART_INDICATOR);
+        lv_obj_set_style_text_color(disc_icon, active ? UI_COLOR_TEXT : UI_COLOR_MUTED, 0);
+    }
     lv_label_set_text_fmt(volume_label, "%d%%", player->volume);
     lv_label_set_text(artist_label, has_track ? player->artist : "");
     lv_label_set_text(album_label, has_track ? player->album : "");
@@ -272,6 +285,61 @@ static void open_view(lv_event_t *event)
     show_view((view_t)(intptr_t)lv_event_get_user_data(event));
 }
 
+void panel_set_art_fetcher(panel_art_fetch_t fetch)
+{
+    art_fetch = fetch;
+}
+
+/* Whether the cover for this player is in hand. If it is not, and has not
+ * been asked for yet, ask for it. */
+static bool art_shown(const player_t *player)
+{
+    if (art_fetch == NULL || !player->available || player->state == PLAY_IDLE ||
+        player->image[0] == '\0') {
+        return false;
+    }
+    if (strcmp(player->image, art_have) == 0) {
+        return true;
+    }
+    if (strcmp(player->image, art_asked) != 0) {
+        snprintf(art_asked, sizeof(art_asked), "%s", player->image);
+        art_fetch(player->image, PANEL_ART_SIZE);
+    }
+    return false;
+}
+
+void panel_art_ready(const char *url, const uint8_t *rgb, int size)
+{
+    /* An answer for a cover that is no longer wanted is dropped. */
+    if (strcmp(url, art_asked) != 0) {
+        return;
+    }
+    if (rgb == NULL || size != PANEL_ART_SIZE) {
+        /* It could not be had. Keep the disc, and do not ask again for the
+         * same address. */
+        return;
+    }
+    /* LVGL keeps a pixel as blue, green, red. */
+    for (int i = 0; i < PANEL_ART_SIZE * PANEL_ART_SIZE; i++) {
+        art_pixels[3 * i] = rgb[3 * i + 2];
+        art_pixels[3 * i + 1] = rgb[3 * i + 1];
+        art_pixels[3 * i + 2] = rgb[3 * i];
+    }
+    art_image.header.magic = LV_IMAGE_HEADER_MAGIC;
+    art_image.header.cf = LV_COLOR_FORMAT_RGB888;
+    art_image.header.w = PANEL_ART_SIZE;
+    art_image.header.h = PANEL_ART_SIZE;
+    art_image.header.stride = PANEL_ART_SIZE * 3;
+    art_image.data = art_pixels;
+    art_image.data_size = sizeof(art_pixels);
+    snprintf(art_have, sizeof(art_have), "%s", url);
+    const player_t *player = current();
+    if (root != NULL && view == VIEW_NOW && player != NULL &&
+        strcmp(player->image, art_have) == 0) {
+        queue_rebuild();
+    }
+}
+
 /* A colour along the run from blue through violet to pink. */
 static lv_color_t spectrum(int index, int count)
 {
@@ -300,32 +368,55 @@ static void build_now(int width, int height)
     lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
     lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
 
-    const int disc = 124, disc_y = 34;
-    lv_obj_t *plate = box(card, (art - disc) / 2, disc_y, disc, disc);
-    lv_obj_set_style_radius(plate, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_bg_color(plate, UI_COLOR_BG, 0);
-    lv_obj_set_style_bg_opa(plate, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(plate, 2, 0);
-    lv_obj_set_style_border_color(plate, lv_color_hex(0x3a4658), 0);
-    lv_obj_t *groove = box(plate, 0, 0, disc - 44, disc - 44);
-    lv_obj_set_style_radius(groove, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(groove, 1, 0);
-    lv_obj_set_style_border_color(groove, lv_color_hex(0x2a3442), 0);
-    lv_obj_center(groove);
-    disc_icon = label(plate, LV_SYMBOL_AUDIO, &lv_font_montserrat_28, UI_COLOR_TEXT);
-    lv_obj_center(disc_icon);
+    disc_icon = spinner = NULL;
+    if (art_shown(player)) {
+        /* The cover fills the card, behind the equaliser. It is a square as
+         * tall as the card, so its middle shows and its sides are cut off. */
+        lv_obj_set_style_clip_corner(card, true, 0);
+        lv_obj_t *cover = lv_image_create(card);
+        lv_image_set_src(cover, &art_image);
+        lv_obj_center(cover);
+        /* Darken the lower part so that the bars stand out on any picture. */
+        lv_obj_t *shade = box(card, 0, card_h - 230, art, 230);
+        lv_obj_set_style_bg_color(shade, lv_color_black(), 0);
+        lv_obj_set_style_bg_grad_color(shade, lv_color_black(), 0);
+        lv_obj_set_style_bg_grad_dir(shade, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_main_opa(shade, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_grad_opa(shade, LV_OPA_80, 0);
+        lv_obj_set_style_bg_opa(shade, LV_OPA_COVER, 0);
+        eq_max = EQ_MAX;
+    } else {
+        const int disc = 124, disc_y = 34;
+        lv_obj_t *plate = box(card, (art - disc) / 2, disc_y, disc, disc);
+        lv_obj_set_style_radius(plate, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(plate, UI_COLOR_BG, 0);
+        lv_obj_set_style_bg_opa(plate, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(plate, 2, 0);
+        lv_obj_set_style_border_color(plate, lv_color_hex(0x3a4658), 0);
+        lv_obj_t *groove = box(plate, 0, 0, disc - 44, disc - 44);
+        lv_obj_set_style_radius(groove, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_border_width(groove, 1, 0);
+        lv_obj_set_style_border_color(groove, lv_color_hex(0x2a3442), 0);
+        lv_obj_center(groove);
+        disc_icon = label(plate, LV_SYMBOL_AUDIO, &lv_font_montserrat_28, UI_COLOR_TEXT);
+        lv_obj_center(disc_icon);
 
-    /* A short arc that circles the disc while music plays. */
-    spinner = lv_arc_create(card);
-    lv_obj_set_size(spinner, disc + 22, disc + 22);
-    lv_obj_set_pos(spinner, (art - disc - 22) / 2, disc_y - 11);
-    lv_obj_remove_style(spinner, NULL, LV_PART_KNOB);
-    lv_obj_set_clickable(spinner, false);
-    lv_arc_set_bg_angles(spinner, 0, 360);
-    lv_arc_set_angles(spinner, 0, 110);
-    lv_obj_set_style_arc_opa(spinner, LV_OPA_TRANSP, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(spinner, 4, LV_PART_INDICATOR);
-    lv_obj_set_style_arc_color(spinner, COLOR_VIOLET, LV_PART_INDICATOR);
+        /* A short arc that circles the disc while music plays. */
+        spinner = lv_arc_create(card);
+        lv_obj_set_size(spinner, disc + 22, disc + 22);
+        lv_obj_set_pos(spinner, (art - disc - 22) / 2, disc_y - 11);
+        lv_obj_remove_style(spinner, NULL, LV_PART_KNOB);
+        lv_obj_set_clickable(spinner, false);
+        lv_arc_set_bg_angles(spinner, 0, 360);
+        lv_arc_set_angles(spinner, 0, 110);
+        lv_obj_set_style_arc_opa(spinner, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(spinner, 4, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(spinner, COLOR_VIOLET, LV_PART_INDICATOR);
+        eq_max = EQ_MAX;
+    }
+    if (eq_max < EQ_REST + 8) {
+        eq_max = EQ_REST + 8;
+    }
 
     const int bar_width = 12, bar_gap = 7;
     int bars_width = EQ_BARS * bar_width + (EQ_BARS - 1) * bar_gap;
@@ -861,7 +952,7 @@ static void animate_equaliser(lv_timer_t *timer)
     }
     for (int i = 0; i < EQ_BARS; i++) {
         int now = lv_obj_get_height(eq_bars[i]);
-        int target = playing ? EQ_REST + rand() % (EQ_MAX - EQ_REST) : EQ_REST;
+        int target = playing ? EQ_REST + rand() % (eq_max - EQ_REST) : EQ_REST;
         lv_obj_set_height(eq_bars[i], now + (target - now) / 2);
     }
 }
@@ -981,6 +1072,10 @@ void page_music_set_player(const char *key, const cJSON *model)
     copy_string(player->title, sizeof(player->title), model, "title");
     copy_string(player->artist, sizeof(player->artist), model, "artist");
     copy_string(player->album, sizeof(player->album), model, "album");
+    char image[sizeof(player->image)];
+    copy_string(image, sizeof(image), model, "image");
+    bool new_cover = strcmp(image, player->image) != 0;
+    snprintf(player->image, sizeof(player->image), "%s", image);
     player->duration = number_or(model, "duration", 0);
     player->position = number_or(model, "position", 0);
     player->position_at = number_or(model, "position_at", 0);
@@ -1000,7 +1095,12 @@ void page_music_set_player(const char *key, const cJSON *model)
     if (root != NULL && view == VIEW_PLAYERS) {
         queue_rebuild();
     } else if (root != NULL && player == current()) {
-        refresh_now();
+        /* A different cover, or none, changes the layout of the left card. */
+        if (view == VIEW_NOW && (new_cover || (spinner == NULL) != art_shown(player))) {
+            queue_rebuild();
+        } else {
+            refresh_now();
+        }
     }
 }
 
