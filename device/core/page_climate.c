@@ -11,6 +11,8 @@
 #define MAX_ZONES 4
 #define DEFAULT_STEP 0.5
 
+#define MAX_MODES 8
+
 typedef struct {
     char key[16];
     char name[48];
@@ -23,6 +25,8 @@ typedef struct {
     double humidity;
     char mode[16];
     char action[16];
+    char modes[MAX_MODES][16]; /* the modes this zone can be set to */
+    int mode_count;
 } zone_t;
 
 static lv_obj_t *root;
@@ -32,8 +36,19 @@ static int zone_count;
 static char unit[8] = "\xC2\xB0"
                       "C";
 static char selected_key[16];
+static bool picker_open; /* the list of modes is showing */
 
 static void rebuild(void);
+
+/* Rebuild after the event that asked for it has finished, since rebuilding
+ * deletes the widget the event came from. */
+static void rebuild_async(void *unused)
+{
+    LV_UNUSED(unused);
+    if (root != NULL) {
+        rebuild();
+    }
+}
 
 static double number_or_nan(const cJSON *object, const char *name)
 {
@@ -234,6 +249,127 @@ static lv_obj_t *chip(lv_obj_t *parent, const char *text, lv_color_t color)
     return obj;
 }
 
+/* ---- Mode: a list to choose from, and a power button ---- */
+
+static void send_mode(zone_t *zone, const char *mode)
+{
+    char value[24];
+    snprintf(value, sizeof(value), "\"%s\"", mode);
+    panel_send_command("climate", "set_mode", zone->key, value);
+    /* Show the new mode at once; the hub's next state message confirms it. */
+    snprintf(zone->mode, sizeof(zone->mode), "%s", mode);
+    if (strcmp(mode, "off") == 0) {
+        zone->action[0] = '\0';
+    }
+    picker_open = false;
+    lv_async_call(rebuild_async, NULL);
+}
+
+static bool has_mode(const zone_t *zone, const char *mode)
+{
+    for (int i = 0; i < zone->mode_count; i++) {
+        if (strcmp(zone->modes[i], mode) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void mode_chosen(lv_event_t *event)
+{
+    int index = (int)(intptr_t)lv_event_get_user_data(event);
+    zone_t *zone = &zones[selected()];
+    if (zone_count > 0 && index >= 0 && index < zone->mode_count) {
+        send_mode(zone, zone->modes[index]);
+    }
+}
+
+/* Off if it is on. If it is off: on again, in the mode a home most often
+ * wants, of those the zone has. */
+static void power_clicked(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    if (zone_count == 0) {
+        return;
+    }
+    zone_t *zone = &zones[selected()];
+    if (strcmp(zone->mode, "off") != 0) {
+        send_mode(zone, "off");
+        return;
+    }
+    static const char *const preferred[] = {"heat", "auto", "heat_cool", "cool"};
+    for (size_t i = 0; i < sizeof(preferred) / sizeof(preferred[0]); i++) {
+        if (has_mode(zone, preferred[i])) {
+            send_mode(zone, preferred[i]);
+            return;
+        }
+    }
+    for (int i = 0; i < zone->mode_count; i++) {
+        if (strcmp(zone->modes[i], "off") != 0) {
+            send_mode(zone, zone->modes[i]);
+            return;
+        }
+    }
+}
+
+static void picker_toggled(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    picker_open = !picker_open;
+    lv_async_call(rebuild_async, NULL);
+}
+
+static lv_color_t mode_color(const char *mode)
+{
+    if (strcmp(mode, "off") == 0) {
+        return UI_COLOR_MUTED;
+    }
+    if (strcmp(mode, "heat") == 0) {
+        return UI_COLOR_HEAT;
+    }
+    return strcmp(mode, "cool") == 0 ? UI_COLOR_COOL : UI_COLOR_ACCENT;
+}
+
+/* The modes, over the page: tap one to set it, or outside to close. */
+static void build_picker(const zone_t *zone, int width, int height)
+{
+    lv_obj_t *shade = lv_obj_create(root);
+    lv_obj_remove_style_all(shade);
+    lv_obj_set_scrollable(shade, false);
+    lv_obj_set_size(shade, width, height + 24);
+    lv_obj_set_style_bg_color(shade, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(shade, LV_OPA_60, 0);
+    lv_obj_set_clickable(shade, true);
+    lv_obj_add_event_cb(shade, picker_toggled, LV_EVENT_CLICKED, NULL);
+
+    const int columns = zone->mode_count > 4 ? 4 : zone->mode_count;
+    const int rows = (zone->mode_count + columns - 1) / columns;
+    const int cell_w = 150, cell_h = 64, gap = 12, pad = 22;
+    int box_w = columns * cell_w + (columns - 1) * gap + 2 * pad;
+    int box_h = 52 + rows * cell_h + (rows - 1) * gap + 2 * pad;
+    lv_obj_t *box = card(shade, (width - box_w) / 2, (height - box_h) / 2, box_w, box_h);
+    lv_obj_set_style_pad_all(box, pad, 0);
+    lv_obj_set_clickable(box, true);
+    lv_obj_t *title = label(box, zone->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
+    lv_obj_set_width(title, box_w - 2 * pad);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    for (int i = 0; i < zone->mode_count; i++) {
+        bool current = strcmp(zone->modes[i], zone->mode) == 0;
+        lv_color_t color = mode_color(zone->modes[i]);
+        lv_obj_t *button = lv_button_create(box);
+        lv_obj_set_size(button, cell_w, cell_h);
+        lv_obj_set_pos(button, (i % columns) * (cell_w + gap), 52 + (i / columns) * (cell_h + gap));
+        lv_obj_set_style_radius(button, 14, 0);
+        lv_obj_set_style_shadow_width(button, 0, 0);
+        lv_obj_set_style_bg_color(button, current ? color : lv_color_hex(0x2a3644), 0);
+        lv_obj_set_style_border_width(button, 2, 0);
+        lv_obj_set_style_border_color(button, color, 0);
+        lv_obj_add_event_cb(button, mode_chosen, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_center(label(button, tr_key(zone->modes[i]), &lv_font_montserrat_16,
+                            current ? UI_COLOR_BG : UI_COLOR_TEXT));
+    }
+}
+
 static void build_primary(const zone_t *zone, int x, int y, int w, int h)
 {
     lv_obj_t *box = card(root, x, y, w, h);
@@ -243,7 +379,7 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
     glow = NULL;
 
     lv_obj_t *name = label(box, zone->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
-    lv_obj_set_width(name, w - 200);
+    lv_obj_set_width(name, w - 260);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_pos(name, 20, 18);
     if (!zone->available) {
@@ -255,8 +391,39 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
     bool active = strcmp(zone->action, "heating") == 0 || strcmp(zone->action, "cooling") == 0;
     lv_color_t accent = active ? color : UI_COLOR_ACCENT;
 
+    /* Top right: the mode, which opens the list of modes, and power. */
+    bool off = strcmp(zone->mode, "off") == 0;
+    int chip_right = -16;
+    if (has_mode(zone, "off")) {
+        lv_obj_t *power = lv_button_create(box);
+        lv_obj_set_size(power, 44, 44);
+        lv_obj_set_style_radius(power, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_shadow_width(power, 0, 0);
+        lv_obj_set_style_bg_color(power, off ? lv_color_hex(0x2a3644) : UI_COLOR_HEAT, 0);
+        lv_obj_set_style_bg_opa(power, off ? LV_OPA_COVER : LV_OPA_20, 0);
+        lv_obj_set_style_border_width(power, 2, 0);
+        lv_obj_set_style_border_color(power, off ? UI_COLOR_MUTED : UI_COLOR_HEAT, 0);
+        lv_obj_set_ext_click_area(power, 6);
+        lv_obj_add_event_cb(power, power_clicked, LV_EVENT_CLICKED, NULL);
+        lv_obj_center(label(power, LV_SYMBOL_POWER, &lv_font_montserrat_16,
+                            off ? UI_COLOR_MUTED : UI_COLOR_HEAT));
+        lv_obj_align(power, LV_ALIGN_TOP_RIGHT, -14, 8);
+        chip_right = -68;
+    }
     mode_text(text, sizeof(text), zone);
-    lv_obj_align(chip(box, text, color), LV_ALIGN_TOP_RIGHT, -16, 14);
+    if (zone->mode_count > 1) {
+        char with_arrow[80];
+        snprintf(with_arrow, sizeof(with_arrow), "%s  " LV_SYMBOL_DOWN, text);
+        lv_obj_t *mode = chip(box, with_arrow, color);
+        lv_obj_set_height(mode, 38);
+        lv_obj_set_style_radius(mode, 19, 0);
+        lv_obj_set_clickable(mode, true);
+        lv_obj_set_ext_click_area(mode, 8);
+        lv_obj_add_event_cb(mode, picker_toggled, LV_EVENT_CLICKED, NULL);
+        lv_obj_align(mode, LV_ALIGN_TOP_RIGHT, chip_right, 11);
+    } else {
+        lv_obj_align(chip(box, text, color), LV_ALIGN_TOP_RIGHT, chip_right, 14);
+    }
 
     /* The ring fills up to the target; a dot marks the temperature now. */
     int size = h - 96 > w - 150 ? w - 150 : h - 96;
@@ -407,6 +574,20 @@ static void rebuild(void)
             }
         }
     }
+    if (picker_open && zones[chosen].available && zones[chosen].mode_count > 1) {
+        build_picker(&zones[chosen], width, height);
+    } else {
+        picker_open = false;
+    }
+}
+
+/* For the headless renderer: show the list of modes. */
+void page_climate_show_modes(void)
+{
+    picker_open = true;
+    if (root != NULL) {
+        rebuild();
+    }
 }
 
 void page_climate_create(lv_obj_t *tile)
@@ -445,6 +626,15 @@ void page_climate_update(const cJSON *model)
         copy_string(zone->name, sizeof(zone->name), item, "name");
         copy_string(zone->mode, sizeof(zone->mode), item, "mode");
         copy_string(zone->action, sizeof(zone->action), item, "action");
+        zone->mode_count = 0;
+        const cJSON *mode;
+        cJSON_ArrayForEach(mode, cJSON_GetObjectItemCaseSensitive(item, "modes"))
+        {
+            if (cJSON_IsString(mode) && zone->mode_count < MAX_MODES) {
+                snprintf(zone->modes[zone->mode_count++], sizeof(zone->modes[0]), "%s",
+                         mode->valuestring);
+            }
+        }
         zone->available = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "available"));
         zone->current = number_or_nan(item, "current");
         zone->target = number_or_nan(item, "target");
