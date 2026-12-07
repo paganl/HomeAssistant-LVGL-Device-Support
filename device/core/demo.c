@@ -90,7 +90,8 @@ void panel_demo_load(const char *language)
         "energy/today",
         "{\"available\":true,\"has_solar\":true,\"has_battery\":true,\"has_export\":true,"
         "\"import_kwh\":6.0,\"export_kwh\":1.5,\"solar_kwh\":8.3,\"battery_in_kwh\":2.0,"
-        "\"battery_out_kwh\":1.2,\"consumption_kwh\":12.0}");
+        "\"battery_out_kwh\":1.2,\"consumption_kwh\":12.0,"
+        "\"gas\":{\"value\":3.46,\"unit\":\"m\xC2\xB3\"},\"water\":{\"value\":312,\"unit\":\"L\"}}");
     panel_inject_shared(
         "energy/live",
         "{\"available\":true,\"grid_w\":350,\"solar_w\":2400,\"battery_w\":-500,\"home_w\":2250}");

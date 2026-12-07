@@ -51,6 +51,8 @@ add_library(panel_core STATIC
   core/notify.c
   core/weather_icon.c
   core/fonts/font_clock_xl.c
+  core/fonts/font_icons_32.c
+  core/fonts/font_icons_20.c
   core/fonts/font_clock_ring.c
   core/idle.c
   core/i18n.c

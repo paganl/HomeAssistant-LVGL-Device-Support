@@ -109,6 +109,8 @@ ENERGY_ROLES: Final = (
     "battery_out",
 )
 ENERGY_POWER_ROLES: Final = ("grid_power", "solar_power", "battery_power")
+# Gas is metered as energy or as volume, so these take any sensor.
+ENERGY_METER_ROLES: Final = ("gas", "water")
 CAR_SENSOR_ROLES: Final = (
     "soc",
     "range",

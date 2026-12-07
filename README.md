@@ -67,7 +67,7 @@ There are two places for settings, and they do different jobs.
 | Menu | What you choose | If left empty |
 | --- | --- | --- |
 | **Weather** | The weather entity | A weather entity with the `LVGL panel` label, else the first one |
-| **Energy** | Sensors for grid, solar and battery energy, and live power | Home Assistant's Energy dashboard is used |
+| **Energy** | Sensors for grid, solar and battery energy, live power, and gas and water meters | Home Assistant's Energy dashboard is used |
 | **Car** | One entity for each value on the car page, plus start and stop charging | The page asks you to choose them |
 | **Watch winder** | One entity for each value on the watch winder page, plus start and stop | The page asks you to choose them |
 
@@ -288,15 +288,19 @@ One retained message on `<base>/shared/winder/state` carries `status`, `running`
 
 ## Energy page
 
-The energy page follows the layout of Home Assistant's energy distribution card and reads the same sources, so there is nothing to configure: set up the Energy dashboard in Home Assistant and the page fills in.
+The energy page is laid out like Home Assistant's energy distribution card, three columns by three rows: solar and gas along the top, the grid and the home in the middle, the battery and water along the bottom. It reads the same sources as the Energy dashboard, so there is nothing to configure: set up the Energy dashboard in Home Assistant and the page fills in.
 
 ![Energy page](docs/images/energy-en.png)
 
-- **Sources:** the grid, solar and battery entries of the Energy dashboard, or the sensors chosen under the integration's **Configure > Energy**. Solar and battery only appear if they are configured.
+- **Sources:** the grid, solar, battery, gas and water entries of the Energy dashboard, or the sensors chosen under the integration's **Configure > Energy**. Solar and battery only appear if they are configured.
 - **Today:** totals since midnight from Home Assistant's long-term statistics, refreshed every 5 minutes on `<base>/shared/energy/today`.
 - **Now:** live power on `<base>/shared/energy/live`, at most once every 5 seconds. It needs power sensors in the Energy dashboard's configuration; without them the "Now" list is left out.
-- **Lines:** a dot travels along each line that is carrying power now. Without live power, the lines used at any point today are marked.
-- **Not shown:** gas, water and individual devices.
+- **Circles:** each shows today's energy and, with live power, the power now in larger type. For the grid and the battery an arrow says which way the power is going.
+- **Lines:** a line that is carrying power now is drawn in its source's colour, with a dot travelling along it. Without live power, the lines used at any point today are marked.
+- **Home ring:** the ring round the home is divided by where today's energy came from: the sun, the grid and the battery.
+- **Gas and water:** today's use, in smaller circles joined to the home when the Energy dashboard has a gas or water source, and listed under "Today". Gas metered as energy is shown in kWh; gas metered as volume in m³ (ft³ on a US-customary system); water in litres (gallons). The panel writes m³ as "m3". With several gas meters, those in a different kind of unit from the first are left out, as energy and volume cannot be added.
+- **Using your own sensors:** filling any field under **Configure > Energy** replaces the Energy dashboard for every source, so gas and water must then be chosen there too.
+- **Not shown:** individual devices.
 
 ## Weather and idle screen
 
@@ -366,6 +370,10 @@ pytest --cov
 ```
 
 The integration tracks the Home Assistant [integration quality scale](https://developers.home-assistant.io/docs/core/integration-quality-scale/) and targets Bronze. Rule status is in `custom_components/lvgl_panels/quality_scale.yaml`.
+
+## Credits
+
+The panel's icons are from [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers, used under the Apache License 2.0. `tools/make_icon_font.py` renders the chosen icons into the fonts in `device/core/fonts/`.
 
 ## Licence
 

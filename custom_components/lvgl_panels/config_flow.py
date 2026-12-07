@@ -48,6 +48,7 @@ from .const import (
     DEFAULT_IDLE_SECONDS,
     DEFAULT_SLEEP_SECONDS,
     DOMAIN,
+    ENERGY_METER_ROLES,
     ENERGY_POWER_ROLES,
     ENERGY_ROLES,
     SUBENTRY_PANEL,
@@ -194,6 +195,9 @@ class LvglPanelsOptionsFlow(OptionsFlow):
                 vol.Optional(role): _entities("sensor", device_class="power")
                 for role in ENERGY_POWER_ROLES
             }
+        )
+        schema.update(
+            {vol.Optional(role): _entities("sensor") for role in ENERGY_METER_ROLES}
         )
         return self._roles_form("energy", CONF_ENERGY, schema)
 

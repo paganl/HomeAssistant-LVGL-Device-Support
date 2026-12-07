@@ -100,11 +100,15 @@
           "battery_out": "Battery discharged (energy)",
           "grid_power": "Grid power (live)",
           "solar_power": "Solar power (live)",
-          "battery_power": "Battery power (live)"
+          "battery_power": "Battery power (live)",
+          "gas": "Gas used (meter)",
+          "water": "Water used (meter)"
         },
         "data_description": {
           "grid_power": "Positive when importing, negative when exporting.",
-          "battery_power": "Positive when discharging, negative when charging."
+          "battery_power": "Positive when discharging, negative when charging.",
+          "gas": "A total that only goes up, in an energy unit (kWh) or a volume (m³, ft³).",
+          "water": "A total that only goes up, in a volume (L, m³, gal)."
         }
       },
       "car": {

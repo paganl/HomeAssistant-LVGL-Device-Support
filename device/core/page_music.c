@@ -5,6 +5,7 @@
 #include <time.h>
 
 #include "i18n.h"
+#include "icons.h"
 #include "panel.h"
 #include "ui.h"
 
@@ -473,8 +474,9 @@ static lv_obj_t *list_row(lv_obj_t *list, const char *symbol, const char *text, 
     lv_obj_set_style_pad_hor(row, 16, 0);
     lv_obj_add_event_cb(row, handler, LV_EVENT_CLICKED, (void *)data);
 
-    lv_obj_align(label(row, symbol, &lv_font_montserrat_20, UI_COLOR_MUTED), LV_ALIGN_LEFT_MID, 0,
-                 0);
+    /* The icon font falls back to the text font, so LVGL's own symbols work
+     * here too. */
+    lv_obj_align(label(row, symbol, &font_icons_20, UI_COLOR_MUTED), LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_t *name = label(row, text, &lv_font_montserrat_20, color);
     lv_obj_set_width(name, lv_pct(88));
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
@@ -484,19 +486,18 @@ static lv_obj_t *list_row(lv_obj_t *list, const char *symbol, const char *text, 
 
 static const char *kind_symbol(const char *kind)
 {
-    if (strcmp(kind, "radio") == 0) {
-        return LV_SYMBOL_AUDIO;
+    static const struct {
+        const char *kind, *icon;
+    } icons[] = {
+        {"radio", ICON_RADIO},   {"album", ICON_ALBUM},         {"audiobook", ICON_AUDIOBOOK},
+        {"track", ICON_TRACK},   {"artist", ICON_ARTIST},
+    };
+    for (size_t i = 0; i < sizeof(icons) / sizeof(icons[0]); i++) {
+        if (strcmp(kind, icons[i].kind) == 0) {
+            return icons[i].icon;
+        }
     }
-    if (strcmp(kind, "audiobook") == 0) {
-        return LV_SYMBOL_FILE;
-    }
-    if (strcmp(kind, "track") == 0) {
-        return LV_SYMBOL_AUDIO;
-    }
-    if (strcmp(kind, "artist") == 0) {
-        return LV_SYMBOL_PLAY;
-    }
-    return strcmp(kind, "album") == 0 ? LV_SYMBOL_IMAGE : LV_SYMBOL_LIST;
+    return ICON_PLAYLIST;
 }
 
 /* ---- Search: a text box, an on-screen keyboard and the results ---- */
@@ -775,8 +776,8 @@ static void build_browse(int width, int height)
         lv_obj_update_layout(tab_button);
         x += lv_obj_get_width(tab_button) + 10;
     }
-    lv_obj_align(button(root, LV_SYMBOL_KEYBOARD, &lv_font_montserrat_20, 56, 48, UI_COLOR_CARD,
-                        open_view, VIEW_SEARCH),
+    lv_obj_align(button(root, ICON_SEARCH, &font_icons_20, 56, 48, UI_COLOR_CARD, open_view,
+                        VIEW_SEARCH),
                  LV_ALIGN_TOP_RIGHT, -16, 8);
     if (item_count[tab] == 0) {
         lv_obj_align(label(root, tr(STR_NOTHING_HERE), &lv_font_montserrat_20, UI_COLOR_MUTED),
