@@ -45,9 +45,27 @@ _LOGGER = logging.getLogger(__name__)
 
 SERVICE_GET_LIBRARY = "get_library"
 SERVICE_PLAY_MEDIA = "play_media"
+SERVICE_SEARCH = "search"
+
+# Search covers the library and the streaming providers. Each kind returns a
+# few items so that every kind gets a look-in on a small screen.
+SEARCH_PER_KIND = 6
+SEARCH_MIN_LENGTH = 2
+SEARCH_MAX_LENGTH = 60
+SEARCH_KINDS: tuple[tuple[str, str], ...] = (
+    ("artists", "artist"),
+    ("albums", "album"),
+    ("tracks", "track"),
+    ("playlists", "playlist"),
+    ("radio", "radio"),
+    ("audiobooks", "audiobook"),
+)
+# How many found items stay playable. Older ones are forgotten.
+SEARCH_REMEMBERED = 300
 
 ACTION_REFRESH_LIBRARY = "refresh_library"
 ACTION_PLAY_ITEM = "play_item"
+ACTION_SEARCH = "search"
 ACTION_SET_VOLUME = "set_volume"
 ACTION_MUTE = "mute"
 SIMPLE_ACTIONS = {
@@ -140,6 +158,16 @@ def build_player(
     }
 
 
+def _artist_of(item: dict[str, Any]) -> str:
+    """Return the name of an item's first artist, or an empty string."""
+    artists = item.get("artists")
+    if isinstance(artists, list) and artists and isinstance(artists[0], dict):
+        name = artists[0].get("name")
+        if isinstance(name, str):
+            return name
+    return ""
+
+
 class MusicLibrary:
     """Favourites, playlists and radio stations fetched from Music Assistant."""
 
@@ -147,12 +175,69 @@ class MusicLibrary:
         """Initialise an empty library."""
         self.hass = hass
         self._uris: dict[str, tuple[str, str, str]] = {}
+        # Items found by a search, so that a panel can play one by its key.
+        self._found: dict[str, tuple[str, str, str]] = {}
         # The item last started on each player from a panel, by entity ID.
         self.requested: dict[str, str] = {}
 
     def uri_for(self, key: str) -> tuple[str, str, str] | None:
         """Return the (URI, media type, name) behind an item key."""
-        return self._uris.get(key)
+        return self._uris.get(key) or self._found.get(key)
+
+    async def async_search(self, query: Any) -> dict[str, Any]:
+        """Search Music Assistant and return the results for a panel.
+
+        Artists come first, then albums, tracks, playlists, radio stations
+        and audiobooks. Each result carries the artist's name where the
+        item has one.
+        """
+        if not isinstance(query, str):
+            raise CommandError("invalid_value")
+        query = query.strip()
+        if not SEARCH_MIN_LENGTH <= len(query) <= SEARCH_MAX_LENGTH:
+            raise CommandError("invalid_value")
+        entries = [
+            entry
+            for entry in self.hass.config_entries.async_entries(MUSIC_ASSISTANT_DOMAIN)
+            if entry.state is ConfigEntryState.LOADED
+        ]
+        if not entries:
+            raise CommandError("not_configured")
+        response = await self.hass.services.async_call(
+            MUSIC_ASSISTANT_DOMAIN,
+            SERVICE_SEARCH,
+            {
+                "config_entry_id": entries[0].entry_id,
+                "name": query,
+                "limit": SEARCH_PER_KIND,
+            },
+            blocking=True,
+            return_response=True,
+        )
+        results: list[dict[str, str]] = []
+        for group, kind in SEARCH_KINDS:
+            items = (response or {}).get(group)
+            for item in items if isinstance(items, list) else []:
+                if not (
+                    isinstance(item, dict)
+                    and isinstance(item.get("uri"), str)
+                    and isinstance(item.get("name"), str)
+                ):
+                    continue
+                key = opaque_key(item["uri"])
+                self._found.pop(key, None)
+                self._found[key] = (item["uri"], kind, item["name"])
+                results.append(
+                    {
+                        "key": key,
+                        "name": item["name"],
+                        "sub": _artist_of(item),
+                        "kind": kind,
+                    }
+                )
+        while len(self._found) > SEARCH_REMEMBERED:
+            del self._found[next(iter(self._found))]
+        return {"query": query, "results": results}
 
     async def async_refresh(self) -> dict[str, Any]:
         """Fetch the library and return its view model."""

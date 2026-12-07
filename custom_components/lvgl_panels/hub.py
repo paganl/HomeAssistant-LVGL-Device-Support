@@ -384,6 +384,17 @@ class PanelHub:
             if command.get("action") == music.ACTION_REFRESH_LIBRARY:
                 await self._publish_library()
                 return None
+            if command.get("action") == music.ACTION_SEARCH:
+                # Results go only to the panel that asked, and are not kept.
+                results = await self.library.async_search(command.get("value"))
+                await mqtt.async_publish(
+                    self.hass,
+                    self.topics.search(panel_id),
+                    json.dumps(results, separators=(",", ":")),
+                    qos=1,
+                    retain=False,
+                )
+                return None
             return await music.async_handle_command(
                 self.hass, self._players.get(panel_id, []), self.library, command
             )

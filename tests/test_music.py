@@ -356,6 +356,89 @@ async def test_commands_call_services(
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["title"] == "Radio 1"
 
 
+SEARCH_TOPIC = "lvgl/panel/sim-0001/search"
+FOUND = {
+    "artists": [{"name": "Miles Davis", "uri": "spotify://artist/1"}],
+    "albums": [
+        {
+            "name": "Kind of Blue",
+            "uri": "spotify://album/2",
+            "artists": [{"name": "Miles Davis"}],
+        },
+        {"name": "No address"},
+    ],
+    "tracks": [
+        {
+            "name": "Blue in Green",
+            "uri": "spotify://track/3",
+            "artists": [{"name": "Miles Davis"}, {"name": "Bill Evans"}],
+        }
+    ],
+    "playlists": [],
+    "radio": None,
+    "podcasts": [{"name": "Not offered", "uri": "spotify://podcast/9"}],
+}
+
+
+async def test_search(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """A search returns results to the panel that asked, and they can be played."""
+    _add_music_assistant(hass)
+    await _setup_panel(hass, config_entry)
+    calls: list[ServiceCall] = []
+
+    async def search(call: ServiceCall) -> dict:
+        calls.append(call)
+        return FOUND
+
+    hass.services.async_register(
+        "music_assistant", "search", search, supports_response=SupportsResponse.ONLY
+    )
+    play_media = async_mock_service(hass, "music_assistant", "play_media")
+
+    assert await _command(hass, mqtt_mock, action="search", value="  miles d ") == {
+        "id": "c1",
+        "ok": True,
+    }
+    assert calls[0].data == {"config_entry_id": "ma1", "name": "miles d", "limit": 6}
+    sent = [
+        call
+        for call in mqtt_mock.async_publish.call_args_list
+        if call.args[0] == SEARCH_TOPIC
+    ]
+    assert len(sent) == 1
+    assert sent[0].args[3] is False
+    found = json.loads(sent[0].args[1])
+    assert found["query"] == "miles d"
+    assert [(r["name"], r["sub"], r["kind"]) for r in found["results"]] == [
+        ("Miles Davis", "", "artist"),
+        ("Kind of Blue", "Miles Davis", "album"),
+        ("Blue in Green", "Miles Davis", "track"),
+    ]
+    assert "://" not in sent[0].args[1]
+
+    ack = await _command(
+        hass, mqtt_mock, action="play_item", value=found["results"][2]["key"]
+    )
+    assert ack == {"id": "c1", "ok": True, "message": "Blue in Green"}
+    assert play_media[0].data["media_id"] == "spotify://track/3"
+    assert play_media[0].data["media_type"] == "track"
+
+
+async def test_search_is_validated(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A search needs a usable query and Music Assistant."""
+    await _setup_panel(hass, config_entry)
+    ack = await _command(hass, mqtt_mock, action="search", value="miles")
+    assert ack["error"] == "not_configured"
+
+    _add_music_assistant(hass)
+    for value in ("m", " ", 5, None, "x" * 61):
+        ack = await _command(hass, mqtt_mock, action="search", value=value)
+        assert ack["error"] == "invalid_value"
+    assert not _published(mqtt_mock, SEARCH_TOPIC)
+
+
 async def test_commands_are_validated(
     hass: HomeAssistant, mqtt_mock, config_entry
 ) -> None:
