@@ -36,6 +36,9 @@ typedef struct {
     int volume;
     bool muted;
     char image[320]; /* where the cover can be fetched from; empty if none */
+    bool can_group;  /* it can play in step with other players */
+    char group[MAX_PLAYERS][12]; /* the keys of those it plays in step with */
+    int group_count;
 } player_t;
 
 typedef struct {
@@ -54,6 +57,7 @@ static int player_count;
 static bool players_listed;
 static int selected;
 static bool followed; /* the player on show was chosen by following the music */
+static char pending_key[12]; /* a player being added to or taken out of the group */
 static item_t items[TAB_COUNT][MAX_ITEMS];
 static int item_count[TAB_COUNT];
 
@@ -124,6 +128,7 @@ static double elapsed_now(const player_t *player)
 /* ---- Rebuilding -------------------------------------------------------- */
 
 static void rebuild(void);
+static int group_size(const player_t *player);
 static void result_clicked(lv_event_t *event);
 
 static void rebuild_async(void *unused)
@@ -568,8 +573,15 @@ static void build_now(int width, int height)
     int x = margin + art + 20, w = width - x - margin;
     lv_obj_t *side = box(root, x, 8, w, card_h);
 
-    char text[64];
-    snprintf(text, sizeof(text), LV_SYMBOL_VOLUME_MID "  %s  " LV_SYMBOL_DOWN, player->name);
+    char text[80];
+    int grouped = group_size(player);
+    if (grouped > 0) {
+        /* Other players are in step with this one. */
+        snprintf(text, sizeof(text), LV_SYMBOL_VOLUME_MID "  %s +%d  " LV_SYMBOL_DOWN, player->name,
+                 grouped);
+    } else {
+        snprintf(text, sizeof(text), LV_SYMBOL_VOLUME_MID "  %s  " LV_SYMBOL_DOWN, player->name);
+    }
     lv_obj_t *picker = button(side, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44, UI_COLOR_CARD,
                               open_view, VIEW_PLAYERS);
     lv_obj_set_style_pad_hor(picker, 18, 0);
@@ -661,6 +673,51 @@ static void item_clicked(lv_event_t *event)
         panel_send_command("music", "play_item", player->key, value);
     }
     show_view(VIEW_NOW);
+}
+
+/* Whether two players play in step. Either may be the one that says so. */
+static bool together(const player_t *a, const player_t *b)
+{
+    for (int i = 0; i < a->group_count; i++) {
+        if (strcmp(a->group[i], b->key) == 0) {
+            return true;
+        }
+    }
+    for (int i = 0; i < b->group_count; i++) {
+        if (strcmp(b->group[i], a->key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* How many of the panel's other players play in step with this one. */
+static int group_size(const player_t *player)
+{
+    int count = 0;
+    for (int i = 0; i < player_count; i++) {
+        if (&players[i] != player && together(player, &players[i])) {
+            count++;
+        }
+    }
+    return count;
+}
+
+/* Add a player to the group of the one on show, or take it out. The tick
+ * changes when the hub reports the new group, not before. */
+static void group_clicked(lv_event_t *event)
+{
+    const player_t *other = &players[(intptr_t)lv_event_get_user_data(event)];
+    const player_t *player = current();
+    if (player == NULL || other == player || pending_key[0] != '\0') {
+        return;
+    }
+    char value[16];
+    snprintf(value, sizeof(value), "\"%s\"", other->key);
+    snprintf(pending_key, sizeof(pending_key), "%s", other->key);
+    followed = false;
+    panel_send_command("music", together(player, other) ? "unjoin" : "join", player->key, value);
+    queue_rebuild();
 }
 
 static void player_clicked(lv_event_t *event)
@@ -1035,6 +1092,8 @@ static void build_players(int width, int height)
     lv_obj_set_pos(label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED), 80,
                    20);
     lv_obj_t *list = list_below_header(width, height);
+    const player_t *shown = current();
+    bool boxes = false;
     for (int i = 0; i < player_count; i++) {
         const player_t *player = &players[i];
         const char *symbol = player->state == PLAY_PLAYING  ? LV_SYMBOL_PLAY
@@ -1052,6 +1111,34 @@ static void build_players(int width, int height)
         if (player->state == PLAY_PLAYING) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, 0), COLOR_VIOLET, 0);
         }
+        /* A box to tick on every other player that can play in step with
+         * the one on show. A player already in step can always be taken
+         * out. */
+        bool in_step = i != selected && together(shown, player);
+        if (i == selected || !player->available ||
+            !(in_step || (shown->available && shown->can_group && player->can_group))) {
+            continue;
+        }
+        boxes = true;
+        lv_obj_set_width(lv_obj_get_child(row, 1), lv_pct(76));
+        bool pending = strcmp(pending_key, player->key) == 0;
+        lv_obj_t *tick = button(row, pending ? LV_SYMBOL_REFRESH : in_step ? LV_SYMBOL_OK : "",
+                                &lv_font_montserrat_16, 40, 40,
+                                in_step && !pending ? UI_COLOR_ACCENT : UI_COLOR_CARD,
+                                group_clicked, i);
+        lv_obj_set_style_radius(tick, 10, 0);
+        lv_obj_set_style_border_width(tick, 2, 0);
+        lv_obj_set_style_border_color(tick, in_step || pending ? UI_COLOR_ACCENT : UI_COLOR_MUTED,
+                                      0);
+        lv_obj_set_ext_click_area(tick, 10);
+        lv_obj_align(tick, LV_ALIGN_RIGHT_MID, -4, 0);
+    }
+    if (boxes) {
+        /* What a tick means, over the column of boxes. */
+        char text[96];
+        snprintf(text, sizeof(text), tr(STR_GROUP_WITH), shown->name);
+        lv_obj_t *heading = label(root, text, &lv_font_montserrat_16, UI_COLOR_MUTED);
+        lv_obj_align(heading, LV_ALIGN_TOP_RIGHT, -28, 24);
     }
 }
 
@@ -1137,7 +1224,12 @@ void page_music_destroy(void)
 
 void page_music_refresh(void)
 {
-    if (root != NULL) {
+    /* A change to a group that was refused is no longer under way. */
+    bool was_pending = pending_key[0] != '\0';
+    pending_key[0] = '\0';
+    if (root != NULL && view == VIEW_PLAYERS && was_pending) {
+        queue_rebuild();
+    } else if (root != NULL) {
         refresh_now();
     }
 }
@@ -1217,6 +1309,21 @@ void page_music_set_player(const char *key, const cJSON *model)
     copy_string(player->title, sizeof(player->title), model, "title");
     copy_string(player->artist, sizeof(player->artist), model, "artist");
     copy_string(player->album, sizeof(player->album), model, "album");
+    int grouped_before = group_size(player);
+    player->can_group = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "can_group"));
+    player->group_count = 0;
+    const cJSON *member;
+    cJSON_ArrayForEach(member, cJSON_GetObjectItemCaseSensitive(model, "group"))
+    {
+        if (cJSON_IsString(member) && player->group_count < MAX_PLAYERS) {
+            snprintf(player->group[player->group_count++], sizeof(player->group[0]), "%s",
+                     member->valuestring);
+        }
+    }
+    bool regrouped = group_size(player) != grouped_before;
+    if (pending_key[0] != '\0' && (regrouped || strcmp(pending_key, player->key) == 0)) {
+        pending_key[0] = '\0';
+    }
     char image[sizeof(player->image)];
     copy_string(image, sizeof(image), model, "image");
     bool new_cover = strcmp(image, player->image) != 0;
@@ -1238,7 +1345,9 @@ void page_music_set_player(const char *key, const cJSON *model)
         }
         return;
     }
-    if (root != NULL && view == VIEW_PLAYERS) {
+    if (root != NULL && (view == VIEW_PLAYERS || (view == VIEW_NOW && regrouped))) {
+        /* The list shows every player; the view of what is playing names
+         * the size of the group. */
         queue_rebuild();
     } else if (root != NULL && player == current()) {
         /* A different cover, or none, changes the layout of the left card. */

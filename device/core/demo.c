@@ -48,7 +48,7 @@ void panel_demo_load(const char *language)
     snprintf(player, sizeof(player),
              "{\"available\":true,\"state\":\"playing\",\"title\":\"Blue in Green\","
              "\"artist\":\"Miles Davis\",\"album\":\"Kind of Blue\",\"duration\":337,"
-             "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false}",
+             "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false,\"can_group\":true}",
              (long)time(NULL));
     panel_inject_shared("media/p1/state", player);
     char lights[256];
@@ -127,8 +127,9 @@ void panel_demo_load(const char *language)
              "{\"at\":%ld,\"mm\":0,\"probability\":10,\"temp\":9}]}",
              hour, hour + 3600, hour + 7200, hour + 10800);
     panel_inject_shared("weather", weather);
-    panel_inject_shared("media/p2/state", "{\"available\":true,\"state\":\"idle\",\"volume\":25}");
-    panel_inject_shared("media/p3/state", "{\"available\":false}");
+    panel_inject_shared("media/p2/state", "{\"available\":true,\"state\":\"idle\",\"volume\":25,\"can_group\":true}");
+    panel_inject_shared("media/p3/state",
+                        "{\"available\":true,\"state\":\"idle\",\"volume\":30,\"can_group\":true}");
     panel_inject_shared(
         "media/library",
         "{\"favourites\":[{\"key\":\"i1\",\"name\":\"Dinner jazz\",\"kind\":\"playlist\"},"

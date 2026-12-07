@@ -225,6 +225,8 @@ static void handle_ack(const cJSON *ack)
         ui_toast(tr(STR_ERR_UNKNOWN_ITEM), true);
     } else if (strcmp(error, "unavailable") == 0) {
         ui_toast(tr(STR_ERR_UNAVAILABLE), true);
+    } else if (strcmp(error, "unsupported") == 0) {
+        ui_toast(tr(STR_ERR_CANNOT_GROUP), true);
     } else if (strcmp(error, "not_configured") == 0) {
         ui_toast(tr(STR_ERR_NOT_CONFIGURED), true);
     } else {

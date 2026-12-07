@@ -135,7 +135,7 @@ The music page works through Home Assistant's [Music Assistant integration](http
 | Topic | Carries |
 | --- | --- |
 | `<base>/panel/<id>/state/music` | The players this panel offers, in order: `{"players":[{"key","name"}]}` |
-| `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available` |
+| `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available`, `image`, `can_group`, `group` |
 | `<base>/shared/media/library` | `favourites`, `playlists`, `radio` and `audiobooks`, each a list of `{"key","name","kind"}` (up to 200). Anything beyond that is reached with search |
 
 The library is read with Music Assistant's `get_library` action when the hub starts, every 30 minutes, and when a panel asks. Favourites are the favourite playlists, radio stations, albums and audiobooks. Audiobooks come from whichever sources Music Assistant has for them, such as Audible or Audiobookshelf; Music Assistant resumes a book where it was left.
@@ -148,6 +148,7 @@ Intents use `"page":"music"` and the player's key:
 | `set_volume` | 0 to 100 |
 | `mute` | `true` or `false` |
 | `play_item` | an item key from the library or from search results. The item replaces the player's queue and starts at once |
+| `join`, `unjoin` | the key of another of the panel's players, to add to this player's group or take out of it |
 | `refresh_library` | none |
 | `search` | the text to search for, 2 to 60 characters. No player key is needed |
 
@@ -175,6 +176,25 @@ The browse view has a keyboard button that opens search: a text box, an on-scree
 - Tapping a result plays it on the selected player, like any other item. The hub remembers the last 300 items found, so an old result can still be played.
 
 The keyboard is the graphics library's own, with letters, digits and common punctuation. Names with accented letters show a box for each letter the panel's font lacks.
+
+### Playing in several rooms
+
+Speakers can be made to play the same music in step, as with "Group members" in Music Assistant.
+
+![Players and their group](docs/images/music-group-en.png)
+
+- Open the player list. Every other speaker that can play in step with the one on show has a box; tick it to add that speaker, untick it to take it out.
+- The tick changes when Home Assistant reports the new group, usually within a second. Until then the box shows that the change is under way.
+- The view of what is playing shows the size of the group beside the player's name, for example "Living room +1".
+- A panel can group only the players it offers.
+
+How it works:
+
+1. Each player's state carries `can_group` (the player supports grouping) and `group` (the keys of the players in step with it).
+2. `join` and `unjoin` become Home Assistant's `media_player.join` and `media_player.unjoin`. If the player on show itself follows another, the newcomer joins that group's leader.
+3. Which speakers can play together is up to Music Assistant: as a rule only speakers of the same kind. If it refuses, the panel shows its message.
+
+Groups made in Music Assistant as group players appear as ordinary players and need none of this.
 
 ### Album art
 
