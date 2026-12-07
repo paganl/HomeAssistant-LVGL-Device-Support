@@ -195,7 +195,7 @@ cmake --build build
 ./build/panel_headless --page 1 --music-view 1 --out browse.bmp
 ```
 
-`--cover <file>` renders the music page with a cover, read from a file of 408 by 408 pixels of raw red, green and blue. `--idle 1` renders the idle screen, and `--condition <name>` overrides the weather condition (for example `--idle 1 --condition snowy`). `--night 1` renders the night layout, and `--hide 1` renders with energy, the car and the winder not set up, so their pages are left out.
+`--music-group 1` renders the music page with a second speaker in step with the first. `--cover <file>` renders the music page with a cover, read from a file of 408 by 408 pixels of raw red, green and blue. `--idle 1` renders the idle screen, and `--condition <name>` overrides the weather condition (for example `--idle 1 --condition snowy`). `--night 1` renders the night layout, and `--hide 1` renders with energy, the car and the winder not set up, so their pages are left out.
 
 `--page` is the page's position (0 climate, 1 music, 2 lights, 3 energy, 4 car, 5 watch winder). `--lights-view` opens a view of the lights page: 1 rooms, 2 one light (chosen with `--light <position>`). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players, 3 search with sample results.
 

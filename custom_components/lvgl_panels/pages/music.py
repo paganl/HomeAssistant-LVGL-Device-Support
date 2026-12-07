@@ -9,6 +9,7 @@ import voluptuous as vol
 from yarl import URL
 
 from homeassistant.components.media_player import (
+    ATTR_GROUP_MEMBERS,
     ATTR_MEDIA_ALBUM_NAME,
     ATTR_MEDIA_ARTIST,
     ATTR_MEDIA_CHANNEL,
@@ -19,11 +20,15 @@ from homeassistant.components.media_player import (
     ATTR_MEDIA_VOLUME_LEVEL,
     ATTR_MEDIA_VOLUME_MUTED,
     DOMAIN as MEDIA_PLAYER_DOMAIN,
+    SERVICE_JOIN,
+    SERVICE_UNJOIN,
+    MediaPlayerEntityFeature,
 )
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     ATTR_ENTITY_ID,
     ATTR_ENTITY_PICTURE,
+    ATTR_SUPPORTED_FEATURES,
     SERVICE_MEDIA_NEXT_TRACK,
     SERVICE_MEDIA_PAUSE,
     SERVICE_MEDIA_PLAY,
@@ -75,6 +80,8 @@ ACTION_PLAY_ITEM = "play_item"
 ACTION_SEARCH = "search"
 ACTION_SET_VOLUME = "set_volume"
 ACTION_MUTE = "mute"
+ACTION_JOIN = "join"
+ACTION_UNJOIN = "unjoin"
 SIMPLE_ACTIONS = {
     "play": SERVICE_MEDIA_PLAY,
     "pause": SERVICE_MEDIA_PAUSE,
@@ -163,7 +170,27 @@ def build_player(
         "volume": round(volume * 100) if volume is not None else None,
         "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
         "image": _image_url(hass, entity_id, attrs) if active else None,
+        "can_group": _can_group(state),
+        "group": [opaque_key(member) for member in _group_of(state)],
     }
+
+
+def _can_group(state: Any) -> bool:
+    """Return whether a player can play in step with others."""
+    features = state.attributes.get(ATTR_SUPPORTED_FEATURES) or 0
+    return bool(features & MediaPlayerEntityFeature.GROUPING)
+
+
+def _group_of(state: Any) -> list[str]:
+    """Return the other players that play in step with this one."""
+    members = state.attributes.get(ATTR_GROUP_MEMBERS)
+    if not isinstance(members, (list, tuple)):
+        return []
+    return [
+        member
+        for member in members
+        if isinstance(member, str) and member != state.entity_id
+    ]
 
 
 def _image_url(hass: HomeAssistant, entity_id: str, attrs: Any) -> str | None:
@@ -396,6 +423,44 @@ async def async_handle_command(
         )
         library.requested[entity_id] = name
         return CommandDone(name)
+    elif action in (ACTION_JOIN, ACTION_UNJOIN):
+        # The value is the key of another of the panel's players: the one to
+        # add to this player's group, or to take out of it.
+        other = next(
+            (
+                eid
+                for eid in entity_ids
+                if eid != entity_id and opaque_key(eid) == value
+            ),
+            None,
+        )
+        if not isinstance(value, str) or other is None:
+            raise CommandError("unknown_key")
+        other_state = hass.states.get(other)
+        if other_state is None or other_state.state in (
+            STATE_UNAVAILABLE,
+            STATE_UNKNOWN,
+        ):
+            raise CommandError("unavailable")
+        if action == ACTION_UNJOIN:
+            service, data = SERVICE_UNJOIN, {ATTR_ENTITY_ID: other}
+        else:
+            if not (_can_group(state) and _can_group(other_state)):
+                raise CommandError("unsupported")
+            # A player that already follows another is not a leader: the
+            # newcomer joins the group's leader, which is listed first.
+            members = state.attributes.get(ATTR_GROUP_MEMBERS)
+            leader = members[0] if _group_of(state) else entity_id
+            if leader == other or hass.states.get(leader) is None:
+                leader = entity_id
+            group = [
+                member for member in [entity_id, *_group_of(state)] if member != leader
+            ]
+            service = SERVICE_JOIN
+            data = {
+                ATTR_ENTITY_ID: leader,
+                ATTR_GROUP_MEMBERS: [*group, *([other] if other not in group else [])],
+            }
     else:
         raise CommandError("unknown_action")
 

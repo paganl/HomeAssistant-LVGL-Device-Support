@@ -163,6 +163,8 @@ async def test_players_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -
         "volume": 40,
         "muted": False,
         "image": None,
+        "can_group": False,
+        "group": [],
     }
     assert _published(mqtt_mock, _player_topic(KITCHEN))[-1]["state"] == "idle"
     payloads = [call.args[1] for call in mqtt_mock.async_publish.call_args_list]
@@ -555,3 +557,86 @@ async def test_remove_clears_music_state(
     await _tick(hass)
     assert _published(mqtt_mock, MUSIC_TOPIC) == [None]
     assert _published(mqtt_mock, _player_topic(LOUNGE)) == [None]
+
+
+GROUPING = 524288  # MediaPlayerEntityFeature.GROUPING
+
+
+async def test_group_is_reported(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """A player says whether it can be grouped, and with which players it is."""
+    await _setup_panel(hass, config_entry)
+    state = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
+    assert state["can_group"] is False
+    assert state["group"] == []
+
+    mqtt_mock.async_publish.reset_mock()
+    hass.states.async_set(
+        LOUNGE,
+        "playing",
+        PLAYING | {"supported_features": GROUPING, "group_members": [LOUNGE, KITCHEN]},
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    state = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
+    assert state["can_group"] is True
+    assert state["group"] == [opaque_key(KITCHEN)]
+
+
+async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """A panel adds one of its players to another's group, and takes it out."""
+    _add_music_assistant(hass)
+    await _setup_panel(hass, config_entry)
+    join = async_mock_service(hass, "media_player", "join")
+    unjoin = async_mock_service(hass, "media_player", "unjoin")
+    kitchen = opaque_key(KITCHEN)
+
+    # Neither player says it can be grouped.
+    ack = await _command(hass, mqtt_mock, action="join", value=kitchen)
+    assert ack == {"id": "c1", "ok": False, "error": "unsupported"}
+
+    hass.states.async_set(LOUNGE, "playing", PLAYING | {"supported_features": GROUPING})
+    hass.states.async_set(
+        KITCHEN, "idle", {"friendly_name": "Kitchen", "supported_features": GROUPING}
+    )
+    await hass.async_block_till_done()
+    assert (await _command(hass, mqtt_mock, action="join", value=kitchen))["ok"]
+    assert join[0].data == {"entity_id": LOUNGE, "group_members": [KITCHEN]}
+
+    assert (await _command(hass, mqtt_mock, action="unjoin", value=kitchen))["ok"]
+    assert unjoin[0].data == {"entity_id": KITCHEN}
+
+    # Only the panel's own players, and never a player with itself.
+    for value in (opaque_key("media_player.tv"), opaque_key(LOUNGE), 5, None):
+        ack = await _command(hass, mqtt_mock, action="join", value=value)
+        assert ack == {"id": "c1", "ok": False, "error": "unknown_key"}
+    assert len(join) == 1
+
+
+async def test_join_goes_to_the_leader(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Asked of a player that follows another, the newcomer joins the leader."""
+    _add_music_assistant(hass)
+    await _setup_panel(hass, config_entry)
+    join = async_mock_service(hass, "media_player", "join")
+    hass.states.async_set("media_player.study", "playing", {"friendly_name": "Study"})
+    hass.states.async_set(
+        LOUNGE,
+        "playing",
+        PLAYING
+        | {
+            "supported_features": GROUPING,
+            "group_members": ["media_player.study", LOUNGE],
+        },
+    )
+    hass.states.async_set(
+        KITCHEN, "idle", {"friendly_name": "Kitchen", "supported_features": GROUPING}
+    )
+    await hass.async_block_till_done()
+    assert (await _command(hass, mqtt_mock, action="join", value=opaque_key(KITCHEN)))[
+        "ok"
+    ]
+    assert join[0].data == {
+        "entity_id": "media_player.study",
+        "group_members": [LOUNGE, KITCHEN],
+    }

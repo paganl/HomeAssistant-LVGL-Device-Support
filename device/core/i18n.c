@@ -43,6 +43,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "No music players found",
             [STR_NOTHING_HERE] = "Nothing here yet",
             [STR_CHOOSE_PLAYER] = "Choose a player",
+            [STR_GROUP_WITH] = "Play together with %s",
             [STR_RAIN_NEXT_HOURS] = "Chance of rain",
             [STR_WEATHER] = "Weather",
             [STR_ALL_OFF] = "All off",
@@ -95,6 +96,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_ERR_UNKNOWN_ITEM] = "That item is no longer in the library",
             [STR_ERR_UNAVAILABLE] = "That device is unavailable",
             [STR_ERR_NOT_CONFIGURED] = "Not set up in the LVGL Panels settings",
+            [STR_ERR_CANNOT_GROUP] = "These speakers cannot play together",
             [STR_ERR_OFFLINE] = "Not connected to Home Assistant",
         },
     [LANG_NL] =
@@ -132,6 +134,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_NO_PLAYERS] = "Geen muziekspelers gevonden",
             [STR_NOTHING_HERE] = "Hier staat nog niets",
             [STR_CHOOSE_PLAYER] = "Kies een speler",
+            [STR_GROUP_WITH] = "Samen afspelen met %s",
             [STR_RAIN_NEXT_HOURS] = "Kans op regen",
             [STR_WEATHER] = "Weer",
             [STR_ALL_OFF] = "Alles uit",
@@ -184,6 +187,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
             [STR_ERR_UNKNOWN_ITEM] = "Dat item staat niet meer in de bibliotheek",
             [STR_ERR_UNAVAILABLE] = "Dat apparaat is niet beschikbaar",
             [STR_ERR_NOT_CONFIGURED] = "Niet ingesteld in de instellingen van LVGL Panels",
+            [STR_ERR_CANNOT_GROUP] = "Deze luidsprekers kunnen niet samen spelen",
             [STR_ERR_OFFLINE] = "Niet verbonden met Home Assistant",
         },
 };
