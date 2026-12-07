@@ -10,7 +10,7 @@
 #include "ui.h"
 
 #define MAX_PLAYERS 8
-#define MAX_ITEMS 50
+#define MAX_ITEMS 200
 #define EQ_BARS 14
 #define EQ_MAX 150
 #define EQ_REST 10
@@ -457,6 +457,15 @@ static lv_obj_t *list_below_header(int width, int height)
     lv_obj_set_style_pad_all(list, 8, 0);
     lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list, LV_DIR_VER);
+    /* A bar at the side while the list is longer than the screen, so it is
+     * plain that there is more below. It stays on rather than fading. */
+    lv_obj_set_scrollbar_mode(list, LV_SCROLLBAR_MODE_AUTO);
+    lv_obj_set_style_bg_color(list, UI_COLOR_MUTED, LV_PART_SCROLLBAR);
+    lv_obj_set_style_bg_opa(list, LV_OPA_70, LV_PART_SCROLLBAR);
+    lv_obj_set_style_width(list, 5, LV_PART_SCROLLBAR);
+    lv_obj_set_style_radius(list, 3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_right(list, 3, LV_PART_SCROLLBAR);
+    lv_obj_set_style_pad_ver(list, 12, LV_PART_SCROLLBAR);
     return list;
 }
 
