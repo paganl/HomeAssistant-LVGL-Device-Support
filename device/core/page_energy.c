@@ -1,26 +1,50 @@
-/* The energy page: the layout of Home Assistant's energy distribution card.
- * Solar, grid, battery and home are joined by lines; a dot travels along each
- * line that is carrying power. */
+/* The energy page: the layout of Home Assistant's energy distribution card,
+ * three columns by three rows.
+ *
+ *              solar     gas
+ *     grid               home
+ *              battery   water
+ *
+ * Each circle shows today's energy and, where it is known, the power now.
+ * The sources are joined by lines that curve round the middle; a line that
+ * is carrying something is drawn in its source's colour, with a dot
+ * travelling along it. */
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "i18n.h"
+#include "icons.h"
 #include "widgets.h"
 
-#define NODE_RADIUS 46
+#define NODE_RADIUS 54
+#define METER_RADIUS 40 /* gas and water are smaller: they stand to one side */
+#define PATH_POINTS 14
+#define BEND 44          /* the radius of the bend in a curved line */
+#define LANE 16         /* how far apart two lines leave the same node */
 #define COLOR_SOLAR lv_color_hex(0xff9800)
 #define COLOR_GRID lv_color_hex(0x5b9bd5)
 #define COLOR_BATTERY lv_color_hex(0xf06292)
 #define COLOR_LINE lv_color_hex(0x3a4654)
 
-typedef enum { NODE_SOLAR, NODE_GRID, NODE_HOME, NODE_BATTERY, NODE_COUNT } node_t;
+typedef enum {
+    NODE_SOLAR,
+    NODE_GRID,
+    NODE_HOME,
+    NODE_BATTERY,
+    NODE_GAS,
+    NODE_WATER,
+    NODE_COUNT
+} node_t;
 typedef enum {
     FLOW_SOLAR_HOME,
     FLOW_SOLAR_GRID,
     FLOW_GRID_HOME,
     FLOW_SOLAR_BATTERY,
     FLOW_BATTERY_HOME,
+    FLOW_BATTERY_GRID,
+    FLOW_GAS_HOME,
+    FLOW_WATER_HOME,
     FLOW_COUNT
 } flow_t;
 
@@ -29,7 +53,9 @@ static const struct {
 } FLOWS[FLOW_COUNT] = {
     [FLOW_SOLAR_HOME] = {NODE_SOLAR, NODE_HOME},       [FLOW_SOLAR_GRID] = {NODE_SOLAR, NODE_GRID},
     [FLOW_GRID_HOME] = {NODE_GRID, NODE_HOME},         [FLOW_SOLAR_BATTERY] = {NODE_SOLAR, NODE_BATTERY},
-    [FLOW_BATTERY_HOME] = {NODE_BATTERY, NODE_HOME},
+    [FLOW_BATTERY_HOME] = {NODE_BATTERY, NODE_HOME},   [FLOW_BATTERY_GRID] = {NODE_BATTERY, NODE_GRID},
+    [FLOW_GAS_HOME] = {NODE_GAS, NODE_HOME},
+    [FLOW_WATER_HOME] = {NODE_WATER, NODE_HOME},
 };
 
 static struct {
@@ -55,7 +81,8 @@ static struct {
 
 static lv_obj_t *root;
 static lv_timer_t *flow_timer;
-static lv_point_precise_t line_points[FLOW_COUNT][2];
+static lv_point_precise_t line_points[FLOW_COUNT][PATH_POINTS];
+static int line_count[FLOW_COUNT];
 static lv_obj_t *dots[FLOW_COUNT];
 static int phase[FLOW_COUNT];
 static lv_point_t centres[NODE_COUNT];
@@ -69,6 +96,10 @@ static lv_color_t node_color(node_t node)
         return COLOR_GRID;
     case NODE_BATTERY:
         return COLOR_BATTERY;
+    case NODE_GAS:
+        return COLOR_GAS;
+    case NODE_WATER:
+        return COLOR_WATER;
     default:
         return UI_COLOR_ACCENT;
     }
@@ -76,7 +107,18 @@ static lv_color_t node_color(node_t node)
 
 static bool node_shown(node_t node)
 {
-    return (node != NODE_SOLAR || today.has_solar) && (node != NODE_BATTERY || today.has_battery);
+    switch (node) {
+    case NODE_SOLAR:
+        return today.has_solar;
+    case NODE_BATTERY:
+        return today.has_battery;
+    case NODE_GAS:
+        return gas.present;
+    case NODE_WATER:
+        return water.present;
+    default:
+        return true;
+    }
 }
 
 /* A line carries power now if live power says so; without live power, if
@@ -95,6 +137,14 @@ static bool flow_active(flow_t flow)
         return use_live ? live.battery_w < -10 : today.battery_in_kwh > 0;
     case FLOW_BATTERY_HOME:
         return use_live ? live.battery_w > 10 : today.battery_out_kwh > 0;
+    case FLOW_BATTERY_GRID:
+        /* The battery feeds the grid only when it is discharging while
+         * power is going out and the sun is not the one supplying it. */
+        return use_live && live.battery_w > 10 && live.grid_w < -10 && !(live.solar_w > 10);
+    case FLOW_GAS_HOME:
+        return gas.value > 0;
+    case FLOW_WATER_HOME:
+        return water.value > 0;
     default:
         return false;
     }
@@ -111,36 +161,110 @@ static void format_power(char *dest, size_t size, double watts)
     }
 }
 
-static void build_node(node_t node, const char *symbol, const char *line1, const char *line2)
+static int radius(node_t node)
+{
+    return node == NODE_GAS || node == NODE_WATER ? METER_RADIUS : NODE_RADIUS;
+}
+
+/* A circle with its icon, today's figure, and the power now in larger type. */
+static void build_node(node_t node, const char *icon, const char *figure, const char *power)
 {
     lv_point_t centre = centres[node];
-    lv_obj_t *circle = ui_box(root, centre.x - NODE_RADIUS, centre.y - NODE_RADIUS, 2 * NODE_RADIUS,
-                              2 * NODE_RADIUS);
+    int r = radius(node);
+    lv_obj_t *circle = ui_box(root, centre.x - r, centre.y - r, 2 * r, 2 * r);
     lv_obj_set_style_radius(circle, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_border_width(circle, 3, 0);
-    lv_obj_set_style_border_color(circle, node_color(node), 0);
+    lv_obj_set_style_border_color(circle, node == NODE_HOME ? COLOR_LINE : node_color(node), 0);
     lv_obj_set_style_bg_color(circle, UI_COLOR_BG, 0);
     lv_obj_set_style_bg_opa(circle, LV_OPA_COVER, 0);
 
-    if (symbol != NULL) {
-        lv_obj_align(ui_label(circle, symbol, &lv_font_montserrat_20, node_color(node)),
-                     LV_ALIGN_TOP_MID, 0, 12);
-    } else {
-        lv_obj_t *sun = ui_box(circle, 0, 0, 18, 18);
-        lv_obj_set_style_radius(sun, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(sun, COLOR_SOLAR, 0);
-        lv_obj_set_style_bg_opa(sun, LV_OPA_COVER, 0);
-        lv_obj_align(sun, LV_ALIGN_TOP_MID, 0, 14);
-    }
-    if (line2 != NULL) {
-        lv_obj_align(ui_label(circle, line1, &lv_font_montserrat_14, UI_COLOR_TEXT), LV_ALIGN_CENTER,
-                     0, 8);
-        lv_obj_align(ui_label(circle, line2, &lv_font_montserrat_14, UI_COLOR_TEXT), LV_ALIGN_CENTER,
+    bool small = r == METER_RADIUS;
+    lv_obj_align(ui_label(circle, icon, small ? &font_icons_20 : &font_icons_32, node_color(node)),
+                 LV_ALIGN_TOP_MID, 0, small ? 12 : power != NULL ? 8 : 16);
+    if (power != NULL) {
+        lv_obj_align(ui_label(circle, figure, &lv_font_montserrat_14, lv_color_hex(0xb8c7d9)),
+                     LV_ALIGN_CENTER, 0, 6);
+        lv_obj_align(ui_label(circle, power, &lv_font_montserrat_16, UI_COLOR_TEXT), LV_ALIGN_CENTER,
                      0, 26);
     } else {
-        lv_obj_align(ui_label(circle, line1, &lv_font_montserrat_16, UI_COLOR_TEXT), LV_ALIGN_CENTER,
-                     0, 14);
+        lv_obj_align(ui_label(circle, figure, small ? &lv_font_montserrat_14 : &lv_font_montserrat_16,
+                              UI_COLOR_TEXT),
+                     LV_ALIGN_CENTER, 0, small ? 12 : 20);
     }
+}
+
+/* Round the home, how today's energy was made up: a share of the ring for
+ * the sun, the grid and the battery. */
+static void build_home_ring(void)
+{
+    double solar = today.solar_kwh - today.export_kwh - today.battery_in_kwh;
+    double shares[3] = {solar > 0 ? solar : 0, today.import_kwh, today.battery_out_kwh};
+    lv_color_t colors[3] = {COLOR_SOLAR, COLOR_GRID, COLOR_BATTERY};
+    double total = shares[0] + shares[1] + shares[2];
+    if (total <= 0) {
+        return;
+    }
+    lv_point_t centre = centres[NODE_HOME];
+    int size = 2 * NODE_RADIUS + 10;
+    double from = 270; /* start at the top */
+    for (int i = 0; i < 3; i++) {
+        double sweep = 360 * shares[i] / total;
+        if (sweep < 1) {
+            continue;
+        }
+        lv_obj_t *arc = lv_arc_create(root);
+        lv_obj_set_size(arc, size, size);
+        lv_obj_set_pos(arc, centre.x - size / 2, centre.y - size / 2);
+        lv_obj_remove_style(arc, NULL, LV_PART_KNOB);
+        lv_obj_set_clickable(arc, false);
+        lv_arc_set_bg_angles(arc, 0, 360);
+        lv_arc_set_rotation(arc, (int)lround(from) % 360);
+        /* A small gap between one share and the next. */
+        lv_arc_set_angles(arc, 0, (int)lround(sweep) > 4 ? (int)lround(sweep) - 3 : 1);
+        lv_obj_set_style_arc_opa(arc, LV_OPA_TRANSP, LV_PART_MAIN);
+        lv_obj_set_style_arc_width(arc, 6, LV_PART_INDICATOR);
+        lv_obj_set_style_arc_color(arc, colors[i], LV_PART_INDICATOR);
+        lv_obj_set_style_arc_rounded(arc, false, LV_PART_INDICATOR);
+        from += sweep;
+    }
+}
+
+/* The route of each line. Straight lines run between the facing edges of two
+ * circles. A curved line leaves the top or bottom circle downwards or
+ * upwards, a little to one side, and bends into the side of the left or
+ * right circle, so that the lines do not cross in the middle. */
+static void route(flow_t flow)
+{
+    node_t from = FLOWS[flow].from, to = FLOWS[flow].to;
+    lv_point_t a = centres[from], b = centres[to];
+    lv_point_precise_t *points = line_points[flow];
+    bool curved = a.x != b.x && a.y != b.y;
+    if (!curved) {
+        double dx = b.x - a.x, dy = b.y - a.y;
+        double length = sqrt(dx * dx + dy * dy);
+        points[0].x = (lv_value_precise_t)(a.x + dx / length * radius(from));
+        points[0].y = (lv_value_precise_t)(a.y + dy / length * radius(from));
+        points[1].x = (lv_value_precise_t)(b.x - dx / length * radius(to));
+        points[1].y = (lv_value_precise_t)(b.y - dy / length * radius(to));
+        line_count[flow] = 2;
+        return;
+    }
+    /* "from" is above or below the middle row; "to" is to its left or right. */
+    int side = b.x > a.x ? 1 : -1, down = b.y > a.y ? 1 : -1;
+    double start_x = a.x + side * LANE, start_y = a.y + down * (radius(from) - 3);
+    double end_x = b.x - side * (radius(to) - 3), end_y = b.y - down * LANE;
+    /* Straight down (or up), a quarter turn, then straight across. */
+    double turn_x = start_x + side * BEND, turn_y = end_y - down * BEND;
+    points[0].x = (lv_value_precise_t)start_x;
+    points[0].y = (lv_value_precise_t)start_y;
+    for (int i = 1; i < PATH_POINTS - 1; i++) {
+        double angle = (i - 1) * (3.14159265358979 / 2) / (PATH_POINTS - 3);
+        points[i].x = (lv_value_precise_t)(turn_x - side * BEND * cos(angle));
+        points[i].y = (lv_value_precise_t)(turn_y + down * BEND * sin(angle));
+    }
+    points[PATH_POINTS - 1].x = (lv_value_precise_t)end_x;
+    points[PATH_POINTS - 1].y = (lv_value_precise_t)end_y;
+    line_count[flow] = PATH_POINTS;
 }
 
 static void build_flow(flow_t flow)
@@ -150,39 +274,48 @@ static void build_flow(flow_t flow)
     if (!node_shown(from) || !node_shown(to)) {
         return;
     }
-    double dx = centres[to].x - centres[from].x, dy = centres[to].y - centres[from].y;
-    double length = sqrt(dx * dx + dy * dy);
-    double ux = dx / length, uy = dy / length;
-    line_points[flow][0].x = (lv_value_precise_t)(centres[from].x + ux * NODE_RADIUS);
-    line_points[flow][0].y = (lv_value_precise_t)(centres[from].y + uy * NODE_RADIUS);
-    line_points[flow][1].x = (lv_value_precise_t)(centres[to].x - ux * NODE_RADIUS);
-    line_points[flow][1].y = (lv_value_precise_t)(centres[to].y - uy * NODE_RADIUS);
-
+    route(flow);
     bool active = flow_active(flow);
     lv_obj_t *line = lv_line_create(root);
-    lv_line_set_points(line, line_points[flow], 2);
-    lv_obj_set_style_line_width(line, 3, 0);
+    lv_line_set_points(line, line_points[flow], line_count[flow]);
+    lv_obj_set_style_line_width(line, active ? 5 : 3, 0);
     lv_obj_set_style_line_color(line, active ? node_color(from) : COLOR_LINE, 0);
-    lv_obj_set_style_line_opa(line, active ? LV_OPA_60 : LV_OPA_COVER, 0);
+    lv_obj_set_style_line_opa(line, active ? LV_OPA_70 : LV_OPA_COVER, 0);
     lv_obj_set_style_line_rounded(line, true, 0);
     if (active) {
         lv_obj_t *dot = ui_box(root, 0, 0, 12, 12);
         lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(dot, node_color(from), 0);
+        lv_obj_set_style_bg_color(dot, lv_color_white(), 0);
         lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(dot, 3, 0);
+        lv_obj_set_style_border_color(dot, node_color(from), 0);
         dots[flow] = dot;
     }
 }
 
+/* Put each dot the same fraction of the way along its line. */
 static void place_dots(void)
 {
     for (int i = 0; i < FLOW_COUNT; i++) {
         if (dots[i] == NULL) {
             continue;
         }
-        double t = phase[i] / 100.0;
-        double x = line_points[i][0].x + (line_points[i][1].x - line_points[i][0].x) * t;
-        double y = line_points[i][0].y + (line_points[i][1].y - line_points[i][0].y) * t;
+        const lv_point_precise_t *points = line_points[i];
+        double total = 0;
+        for (int k = 1; k < line_count[i]; k++) {
+            total += hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
+        }
+        double want = total * phase[i] / 100.0, x = points[0].x, y = points[0].y;
+        for (int k = 1; k < line_count[i]; k++) {
+            double step = hypot(points[k].x - points[k - 1].x, points[k].y - points[k - 1].y);
+            if (want <= step || k == line_count[i] - 1) {
+                double part = step > 0 ? fmin(want / step, 1.0) : 0;
+                x = points[k - 1].x + (points[k].x - points[k - 1].x) * part;
+                y = points[k - 1].y + (points[k].y - points[k - 1].y) * part;
+                break;
+            }
+            want -= step;
+        }
         lv_obj_set_pos(dots[i], (int)x - 6, (int)y - 6);
     }
 }
@@ -283,33 +416,67 @@ static void rebuild(void)
     }
     int summary_width = width * 28 / 100;
     int diagram = width - summary_width - 48;
-    int mid_x = 16 + diagram / 2, mid_y = 8 + (height - 8) / 2;
-    centres[NODE_SOLAR] = (lv_point_t){mid_x, 8 + NODE_RADIUS + 4};
-    centres[NODE_BATTERY] = (lv_point_t){mid_x, height - NODE_RADIUS - 4};
-    centres[NODE_GRID] = (lv_point_t){16 + NODE_RADIUS + 24, mid_y};
-    centres[NODE_HOME] = (lv_point_t){16 + diagram - NODE_RADIUS - 24, mid_y};
+    /* Three columns and three rows, as on Home Assistant's card. */
+    int left = 16 + NODE_RADIUS + 8, right = 16 + diagram - NODE_RADIUS - 8;
+    int centre = (left + right) / 2;
+    int top = 8 + NODE_RADIUS + 2, bottom = height - NODE_RADIUS - 2, middle = (top + bottom) / 2;
+    centres[NODE_SOLAR] = (lv_point_t){centre, top};
+    centres[NODE_GRID] = (lv_point_t){left, middle};
+    centres[NODE_HOME] = (lv_point_t){right, middle};
+    centres[NODE_BATTERY] = (lv_point_t){centre, bottom};
+    centres[NODE_GAS] = (lv_point_t){right, 8 + METER_RADIUS + 2};
+    centres[NODE_WATER] = (lv_point_t){right, height - METER_RADIUS - 2};
 
     for (int i = 0; i < FLOW_COUNT; i++) {
         build_flow((flow_t)i);
     }
-    char line1[24], line2[24];
+    char figure[32], power[24];
+    bool now = live.available;
     if (today.has_solar) {
-        snprintf(line1, sizeof(line1), "%.1f kWh", today.solar_kwh);
-        build_node(NODE_SOLAR, NULL, line1, NULL);
+        snprintf(figure, sizeof(figure), "%.1f kWh", today.solar_kwh);
+        format_power(power, sizeof(power), live.solar_w);
+        build_node(NODE_SOLAR, ICON_SOLAR, figure, now ? power : NULL);
     }
-    snprintf(line1, sizeof(line1), LV_SYMBOL_RIGHT " %.1f", today.import_kwh);
     if (today.has_export) {
-        snprintf(line2, sizeof(line2), LV_SYMBOL_LEFT " %.1f", today.export_kwh);
-        build_node(NODE_GRID, LV_SYMBOL_CHARGE, line2, line1);
+        snprintf(figure, sizeof(figure), LV_SYMBOL_RIGHT "%.1f " LV_SYMBOL_LEFT "%.1f",
+                 today.import_kwh, today.export_kwh);
     } else {
-        build_node(NODE_GRID, LV_SYMBOL_CHARGE, line1, NULL);
+        snprintf(figure, sizeof(figure), "%.1f kWh", today.import_kwh);
     }
-    snprintf(line1, sizeof(line1), "%.1f kWh", today.consumption_kwh);
-    build_node(NODE_HOME, LV_SYMBOL_HOME, line1, NULL);
+    /* The arrow says which way the grid is going now: in, or out. */
+    if (!isnan(live.grid_w) && fabs(live.grid_w) >= 10) {
+        char amount[16];
+        format_power(amount, sizeof(amount), live.grid_w);
+        snprintf(power, sizeof(power), "%s %s", live.grid_w < 0 ? LV_SYMBOL_LEFT : LV_SYMBOL_RIGHT,
+                 amount);
+    } else {
+        format_power(power, sizeof(power), live.grid_w);
+    }
+    build_node(NODE_GRID, ICON_GRID, figure, now ? power : NULL);
+    snprintf(figure, sizeof(figure), "%.1f kWh", today.consumption_kwh);
+    format_power(power, sizeof(power), live.home_w);
+    build_node(NODE_HOME, ICON_HOME, figure, now ? power : NULL);
+    build_home_ring();
     if (today.has_battery) {
-        snprintf(line1, sizeof(line1), LV_SYMBOL_DOWN " %.1f", today.battery_in_kwh);
-        snprintf(line2, sizeof(line2), LV_SYMBOL_UP " %.1f", today.battery_out_kwh);
-        build_node(NODE_BATTERY, LV_SYMBOL_BATTERY_3, line1, line2);
+        snprintf(figure, sizeof(figure), LV_SYMBOL_DOWN "%.1f " LV_SYMBOL_UP "%.1f",
+                 today.battery_in_kwh, today.battery_out_kwh);
+        if (!isnan(live.battery_w) && fabs(live.battery_w) >= 10) {
+            char amount[16];
+            format_power(amount, sizeof(amount), live.battery_w);
+            snprintf(power, sizeof(power), "%s %s",
+                     live.battery_w < 0 ? LV_SYMBOL_DOWN : LV_SYMBOL_UP, amount);
+        } else {
+            format_power(power, sizeof(power), live.battery_w);
+        }
+        build_node(NODE_BATTERY, ICON_BATTERY, figure, now ? power : NULL);
+    }
+    if (gas.present) {
+        format_meter(figure, sizeof(figure), &gas);
+        build_node(NODE_GAS, ICON_GAS, figure, NULL);
+    }
+    if (water.present) {
+        format_meter(figure, sizeof(figure), &water);
+        build_node(NODE_WATER, ICON_WATER, figure, NULL);
     }
     build_summary(width - summary_width - 16, summary_width, height);
     place_dots();
