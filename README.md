@@ -300,11 +300,23 @@ The energy page follows the layout of Home Assistant's energy distribution card 
 
 ## Weather and idle screen
 
-Every panel shows the weather in its status bar and on its idle screen, a clock plus weather that appears after two minutes without touch.
+Every panel shows the weather in its status bar and on its idle screen, which appears after two minutes without touch. The idle screen has two layouts.
 
-The idle screen keeps moving so that nothing burns in: the clock drifts slowly all the time, and the clock and the weather swap sides every five minutes.
+**By day:** a large clock and the date, the weather, and the chance of rain for the next four hours. Each bar's fill is in true proportion (a full bar is 100%), with a sliver for any chance above nothing so a small one still shows. On the right are up to three lines on what matters now: what is playing, the newest unread notification, and the car's charge. The background follows the sky: blue on a clear day, slate under cloud.
 
-![Idle screen](docs/images/idle-en.png)
+![Idle screen by day](docs/images/idle-en.png)
+
+**At night, when there is energy data:** a clock inside a ring that fills with the seconds, beside a card that changes every eight seconds between the weather, what is playing, today's energy and the car. A card is skipped while it has nothing to show. Without energy data the day layout is used at night too, in night colours. Night is when the sun is below the horizon, as for brightness.
+
+![Idle screen at night](docs/images/idle-night-en.png)
+
+Both keep moving so that nothing burns in: the content drifts slowly all the time, and at night the clock and the card swap sides every five minutes.
+
+## Pages with nothing to show
+
+A page is left out of the swipe order, and loses its dot, while it has nothing to show: the car page until the car is set up, the lights page until a light carries this panel's label, and so on. It comes back by itself as soon as it has something. If every page is empty the first one stays, with its hint.
+
+The panel decides this from the state it receives, so nothing needs configuring.
 
 The hub publishes one retained message on `<base>/shared/weather`:
 

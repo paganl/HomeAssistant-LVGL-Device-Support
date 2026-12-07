@@ -418,7 +418,19 @@ void page_car_set(const cJSON *model)
     car.limit = number_or_nan(model, "limit_pct");
     car.finish_at = number_or_nan(model, "finish_at");
     car.finish_min = number_or_nan(model, "finish_min");
+    ui_set_page_empty("ev", !car.available);
     if (root != NULL) {
         rebuild();
     }
+}
+
+bool page_car_summary(double *level, bool *charging, double *finish_at)
+{
+    if (!car.available || isnan(car.soc)) {
+        return false;
+    }
+    *level = car.soc;
+    *charging = car.charging == 1;
+    *finish_at = car.finish_at;
+    return true;
 }

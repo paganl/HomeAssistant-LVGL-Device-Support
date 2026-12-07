@@ -60,6 +60,43 @@ void notify_open_list(void);
 /* Weather: status bar widget, idle screen and the icons. */
 void weather_status_create(lv_obj_t *status_bar);
 void weather_idle_create(int width, int height);
+
+#define WEATHER_HOURS 4
+/* Without a chance of rain, a bar is full at this much rain. */
+#define WEATHER_RAIN_FULL_MM 4.0
+
+typedef struct {
+    double at, mm, probability, temp;
+} weather_hour_t;
+
+typedef struct {
+    bool available, is_day;
+    char condition[24];
+    double temp, high, low;
+    weather_hour_t rain[WEATHER_HOURS];
+    int rain_count;
+} weather_view_t;
+
+const weather_view_t *weather_view(void);
+void ui_set_night(bool is_night);
+bool ui_is_night(void);
+
+/* The idle screen's content: by day a large clock over the weather, at night
+ * (when there is energy data to show) a clock in a ring beside a card. */
+void idle_create(lv_obj_t *screen, int width, int height);
+void idle_rebuild(void);
+void idle_second(int seconds_shown);
+void idle_drift(int elapsed_ms);
+
+/* What other parts of the panel know, for the idle screen. Each returns
+ * false when there is nothing to show. */
+bool page_music_now_playing(const char **title, const char **artist, const char **player);
+bool page_car_summary(double *level, bool *charging, double *finish_at);
+bool page_energy_summary(double *used, double *solar, double *grid, double *battery);
+const char *notify_latest_unread(void);
+
+/* Leave a page out of the swipe order while it has nothing to show. */
+void ui_set_page_empty(const char *page, bool empty);
 void weather_set(const cJSON *model);
 void weather_refresh(void);
 lv_obj_t *weather_icon_create(lv_obj_t *parent, int size, const char *condition, bool is_day,

@@ -74,7 +74,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -86,6 +86,10 @@ int main(int argc, char **argv)
             lights_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--light") == 0) {
             light = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--night") == 0) {
+            night = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--hide") == 0) {
+            hide = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--music-follow") == 0) {
             follow = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--notify") == 0) {
@@ -134,14 +138,19 @@ int main(int argc, char **argv)
         weather_set(model);
         cJSON_Delete(model);
     }
-    if (idle != 0) {
-        ui_show_idle(true);
-    }
     if (toast == 1) {
         ui_toast(LV_SYMBOL_PLAY "  NPO Radio 2", false);
     } else if (toast == 2) {
         ui_toast("No response from Home Assistant", true);
     }
+    if (hide != 0) {
+        /* Energy, the car and the winder are not set up: their pages go. */
+        extern void panel_inject_shared(const char *suffix, const char *payload);
+        panel_inject_shared("energy/today", "{\"available\":false}");
+        panel_inject_shared("ev/state", "{\"available\":false}");
+        panel_inject_shared("winder/state", "{\"available\":false}");
+    }
+    ui_set_night(night != 0);
     if (follow != 0) {
         /* The player on show stops and another starts, as when music is
          * started from another device: the page should follow it. */
@@ -168,6 +177,9 @@ int main(int argc, char **argv)
         if (notify == 3) {
             notify_open_list();
         }
+    }
+    if (idle != 0) {
+        ui_show_idle(true);
     }
     if (brightness != 0) {
         ui_set_brightness(brightness);

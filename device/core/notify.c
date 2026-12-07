@@ -223,6 +223,15 @@ void notify_open_list(void)
     }
 }
 
+/* The newest notification not yet read, as one line; NULL when all are read. */
+const char *notify_latest_unread(void)
+{
+    if (unread == 0 || history_count == 0) {
+        return NULL;
+    }
+    return history[0].message[0] != '\0' ? history[0].message : history[0].title;
+}
+
 static void bell_clicked(lv_event_t *event)
 {
     LV_UNUSED(event);
