@@ -122,6 +122,10 @@ A panel changes things by publishing an intent on `<base>/panel/<id>/cmd`:
 {"id":"c1","page":"climate","action":"set_target","key":"3f9a1c2e","value":21.5}
 ```
 
+On the panel, the plus and minus buttons send `set_target`. The mode at the top of the dial opens a list of the zone's modes and sends `set_mode`; the power button beside it sends `set_mode` with `off`, or, when the zone is off, with the first of heat, auto, heat/cool and cool that the zone has. The power button appears only for zones that have an off mode. Presets are not on the panel yet.
+
+![Choosing a mode](docs/images/climate-modes-en.png)
+
 Actions are `set_target`, `set_mode` and `set_preset`. The hub checks that the key belongs to one of that panel's zones and that the value is allowed, makes the service call, and replies on `<base>/panel/<id>/ack` with `{"id":"c1","ok":true}` or `{"id":"c1","ok":false,"error":"out_of_range"}`.
 
 ## Music page

@@ -74,7 +74,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0, modes = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -86,6 +86,8 @@ int main(int argc, char **argv)
             lights_view = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--light") == 0) {
             light = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--climate-modes") == 0) {
+            modes = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--night") == 0) {
             night = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--hide") == 0) {
@@ -142,6 +144,10 @@ int main(int argc, char **argv)
         ui_toast(LV_SYMBOL_PLAY "  NPO Radio 2", false);
     } else if (toast == 2) {
         ui_toast("No response from Home Assistant", true);
+    }
+    if (modes != 0) {
+        extern void page_climate_show_modes(void);
+        page_climate_show_modes();
     }
     if (hide != 0) {
         /* Energy, the car and the winder are not set up: their pages go. */
