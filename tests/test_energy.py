@@ -86,6 +86,9 @@ async def test_today_and_live(hass: HomeAssistant, mqtt_mock, config_entry) -> N
 
         assert _published(mqtt_mock, TODAY)[-1] == {
             "available": True,
+            "has_grid": True,
+            "gas": None,
+            "water": None,
             "has_solar": True,
             "has_battery": True,
             "has_export": True,
@@ -203,6 +206,9 @@ async def test_sources_from_energy_dashboard(hass: HomeAssistant) -> None:
                 "stat_rate": "sensor.battery_power",
             },
             {"type": "gas", "stat_energy_from": "sensor.gas"},
+            {"type": "water", "stat_energy_from": "sensor.water"},
+            {"type": "water", "stat_energy_from": "sensor.water_2"},
+            {"type": "water"},
         ]
     }
     with patch(
@@ -216,6 +222,8 @@ async def test_sources_from_energy_dashboard(hass: HomeAssistant) -> None:
     assert sources.solar == ["sensor.solar", "sensor.solar_2"]
     assert sources.battery_in == ["sensor.battery_in"]
     assert sources.battery_out == ["sensor.battery_out"]
+    assert sources.gas == ["sensor.gas"]
+    assert sources.water == ["sensor.water", "sensor.water_2"]
     assert sources.power_entities == [
         "sensor.grid_power",
         "sensor.solar_power",
@@ -257,3 +265,67 @@ async def test_change_today_reads_statistics(hass: HomeAssistant) -> None:
     assert total == 2.5
     assert calls[0][1] == dt_util.start_of_local_day()
     assert calls[0][3:] == ({"change"}, {"energy": "kWh"})
+
+
+async def test_gas_and_water_meters(hass: HomeAssistant) -> None:
+    """Gas and water are totalled in a unit that suits what the meter records."""
+    assert await energy._async_meter_today(hass, [], "m³") is None
+
+    hass.states.async_set("sensor.gas_m3", "100", {"unit_of_measurement": "m³"})
+    hass.states.async_set("sensor.gas_kwh", "100", {"unit_of_measurement": "kWh"})
+    hass.states.async_set("sensor.water", "100", {"unit_of_measurement": "L"})
+    hass.states.async_set("sensor.odd", "100", {"unit_of_measurement": "pulses"})
+    changes = {
+        "sensor.gas_m3": 3.456,
+        "sensor.gas_kwh": 38.25,
+        "sensor.water": 311.6,
+        "sensor.imported": 7.0,
+        "sensor.odd": 12.0,
+    }
+    calls = []
+
+    def statistic(hass, start, end, statistic_id, types, units):
+        calls.append((statistic_id, units))
+        return {"change": changes[statistic_id]}
+
+    class Recorder:
+        async def async_add_executor_job(self, func, *args):
+            return func(*args)
+
+    def metadata(hass, statistic_ids):
+        return {"sensor.imported": (1, {"unit_of_measurement": "L"})}
+
+    with (
+        patch(
+            "homeassistant.components.recorder.get_instance", return_value=Recorder()
+        ),
+        patch(
+            "homeassistant.components.recorder.statistics.statistic_during_period",
+            statistic,
+        ),
+        patch("homeassistant.components.recorder.statistics.get_metadata", metadata),
+    ):
+        meter = energy._async_meter_today
+        assert await meter(hass, ["sensor.gas_m3"], "m³") == {
+            "value": 3.46,
+            "unit": "m³",
+        }
+        assert await meter(hass, ["sensor.gas_kwh"], "m³") == {
+            "value": 38.2,
+            "unit": "kWh",
+        }
+        # A second meter in another kind of unit cannot be added to the first.
+        assert await meter(hass, ["sensor.gas_m3", "sensor.gas_kwh"], "m³") == {
+            "value": 3.46,
+            "unit": "m³",
+        }
+        # A statistic that is not a sensor is looked up in the recorder.
+        assert await meter(hass, ["sensor.water", "sensor.imported"], "L") == {
+            "value": 319,
+            "unit": "L",
+        }
+        assert await meter(hass, ["sensor.odd"], "L") == {
+            "value": 12,
+            "unit": "pulses",
+        }
+    assert calls[0] == ("sensor.gas_m3", {"energy": "kWh", "volume": "m³"})

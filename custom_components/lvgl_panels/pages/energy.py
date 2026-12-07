@@ -13,11 +13,24 @@ from homeassistant.const import (
     ATTR_UNIT_OF_MEASUREMENT,
     STATE_UNAVAILABLE,
     STATE_UNKNOWN,
+    UnitOfEnergy,
     UnitOfPower,
+    UnitOfVolume,
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.util import dt as dt_util
-from homeassistant.util.unit_conversion import PowerConverter
+from homeassistant.util.unit_conversion import (
+    EnergyConverter,
+    PowerConverter,
+    VolumeConverter,
+)
+from homeassistant.util.unit_system import METRIC_SYSTEM
+
+# How many decimals a metered total is shown with, by unit.
+METER_DECIMALS = {
+    UnitOfEnergy.KILO_WATT_HOUR: 1,
+    UnitOfVolume.CUBIC_METERS: 2,
+}
 
 
 @dataclass(slots=True)
@@ -29,6 +42,9 @@ class EnergySources:
     solar: list[str] = field(default_factory=list)
     battery_in: list[str] = field(default_factory=list)
     battery_out: list[str] = field(default_factory=list)
+    # Meters that stand apart from the electricity flow.
+    gas: list[str] = field(default_factory=list)
+    water: list[str] = field(default_factory=list)
     # Live power sensors. Grid: positive when importing. Battery: positive
     # when discharging.
     grid_power: list[str] = field(default_factory=list)
@@ -37,8 +53,10 @@ class EnergySources:
 
     @property
     def configured(self) -> bool:
-        """Return whether the Energy dashboard has any electricity source."""
-        return bool(self.grid_import or self.solar or self.battery_out)
+        """Return whether the Energy dashboard has anything to show."""
+        return bool(
+            self.grid_import or self.solar or self.battery_out or self.gas or self.water
+        )
 
     @property
     def power_entities(self) -> list[str]:
@@ -60,6 +78,8 @@ def sources_from_settings(config: dict[str, str]) -> EnergySources | None:
         solar=one("solar"),
         battery_in=one("battery_in"),
         battery_out=one("battery_out"),
+        gas=one("gas"),
+        water=one("water"),
         grid_power=one("grid_power"),
         solar_power=one("solar_power"),
         battery_power=one("battery_power"),
@@ -97,7 +117,76 @@ async def async_load_sources(hass: HomeAssistant) -> EnergySources:
             sources.battery_in.append(source["stat_energy_to"])
             if source.get("stat_rate"):
                 sources.battery_power.append(source["stat_rate"])
+        elif kind in ("gas", "water") and source.get("stat_energy_from"):
+            getattr(sources, kind).append(source["stat_energy_from"])
     return sources
+
+
+async def _async_unit_of(hass: HomeAssistant, statistic_id: str) -> str | None:
+    """Return the unit a statistic is recorded in.
+
+    A statistic is usually a sensor, whose state says. One that is not (an
+    imported statistic) is looked up in the recorder.
+    """
+    if (state := hass.states.get(statistic_id)) is not None:
+        return state.attributes.get(ATTR_UNIT_OF_MEASUREMENT)
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        get_metadata,
+    )
+
+    found = await get_instance(hass).async_add_executor_job(
+        lambda: get_metadata(hass, statistic_ids={statistic_id})
+    )
+    return found[statistic_id][1].get("unit_of_measurement") if found else None
+
+
+async def _async_meter_today(
+    hass: HomeAssistant, statistic_ids: list[str], volume_unit: str
+) -> dict[str, Any] | None:
+    """Return how much a gas or water meter rose since midnight, with its unit.
+
+    Gas is metered either as energy or as volume. Energy is given in kWh and
+    volume in the given unit; any other unit is given as recorded. Meters in
+    a different kind of unit from the first cannot be added to it and are
+    left out.
+    """
+    if not statistic_ids:
+        return None
+    from homeassistant.components.recorder import get_instance  # noqa: PLC0415
+    from homeassistant.components.recorder.statistics import (  # noqa: PLC0415
+        statistic_during_period,
+    )
+
+    def shown_unit(unit: str | None) -> str:
+        if unit in EnergyConverter.VALID_UNITS:
+            return UnitOfEnergy.KILO_WATT_HOUR
+        if unit in VolumeConverter.VALID_UNITS:
+            return volume_unit
+        return unit or ""
+
+    start = dt_util.start_of_local_day()
+    total, unit = 0.0, None
+    for statistic_id in statistic_ids:
+        this_unit = shown_unit(await _async_unit_of(hass, statistic_id))
+        if unit is None:
+            unit = this_unit
+        elif this_unit != unit:
+            continue
+        result = await get_instance(hass).async_add_executor_job(
+            statistic_during_period,
+            hass,
+            start,
+            None,
+            statistic_id,
+            {"change"},
+            {"energy": UnitOfEnergy.KILO_WATT_HOUR, "volume": volume_unit},
+        )
+        total += result.get("change") or 0.0
+    return {
+        "value": round(max(total, 0.0), METER_DECIMALS.get(unit or "", 0)),
+        "unit": unit or "",
+    }
 
 
 async def _async_change_today(hass: HomeAssistant, statistic_ids: list[str]) -> float:
@@ -137,8 +226,18 @@ async def async_build_today(
     battery_in = await _async_change_today(hass, sources.battery_in)
     battery_out = await _async_change_today(hass, sources.battery_out)
     consumption = grid_import + solar + battery_out - grid_export - battery_in
+    metric = hass.config.units is METRIC_SYSTEM
     return {
         "available": True,
+        "has_grid": bool(sources.grid_import),
+        "gas": await _async_meter_today(
+            hass,
+            sources.gas,
+            UnitOfVolume.CUBIC_METERS if metric else UnitOfVolume.CUBIC_FEET,
+        ),
+        "water": await _async_meter_today(
+            hass, sources.water, UnitOfVolume.LITERS if metric else UnitOfVolume.GALLONS
+        ),
         "has_solar": bool(sources.solar),
         "has_battery": bool(sources.battery_out),
         "has_export": bool(sources.grid_export),

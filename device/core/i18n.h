@@ -59,6 +59,8 @@ typedef enum {
     STR_USED,
     STR_IMPORTED,
     STR_EXPORTED,
+    STR_GAS,
+    STR_WATER,
     STR_NO_ENERGY,
     STR_TURNS_TODAY,
     STR_TURNS,

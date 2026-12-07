@@ -37,6 +37,17 @@ static struct {
     double import_kwh, export_kwh, solar_kwh, battery_in_kwh, battery_out_kwh, consumption_kwh;
 } today;
 
+/* Gas and water: meters that stand apart from the electricity flow. */
+typedef struct {
+    bool present;
+    double value;
+    char unit[12];
+} meter_t;
+static meter_t gas, water;
+
+#define COLOR_GAS lv_color_hex(0xb388ff)
+#define COLOR_WATER lv_color_hex(0x26c6da)
+
 static struct {
     bool available;
     double grid_w, solar_w, battery_w, home_w;
@@ -199,6 +210,14 @@ static int summary_row(lv_obj_t *card, int y, const char *name, const char *valu
     return y + 28;
 }
 
+/* A meter's total with its unit: energy to one decimal, cubic metres to two,
+ * anything else whole. */
+static void format_meter(char *dest, size_t size, const meter_t *meter)
+{
+    int decimals = strcmp(meter->unit, "kWh") == 0 ? 1 : strcmp(meter->unit, "m3") == 0 ? 2 : 0;
+    snprintf(dest, size, "%.*f %s", decimals, meter->value, meter->unit);
+}
+
 static void build_summary(int x, int width, int height)
 {
     lv_obj_t *card = ui_box(root, x, 8, width, height - 8);
@@ -238,7 +257,15 @@ static void build_summary(int x, int width, int height)
     y = summary_row(card, y, tr(STR_IMPORTED), text, COLOR_GRID);
     if (today.has_export) {
         snprintf(text, sizeof(text), "%.1f kWh", today.export_kwh);
-        summary_row(card, y, tr(STR_EXPORTED), text, COLOR_GRID);
+        y = summary_row(card, y, tr(STR_EXPORTED), text, COLOR_GRID);
+    }
+    if (gas.present) {
+        format_meter(text, sizeof(text), &gas);
+        y = summary_row(card, y, tr(STR_GAS), text, COLOR_GAS);
+    }
+    if (water.present) {
+        format_meter(text, sizeof(text), &water);
+        summary_row(card, y, tr(STR_WATER), text, COLOR_WATER);
     }
 }
 
@@ -315,6 +342,28 @@ static double number_or(const cJSON *object, const char *name, double fallback)
     return cJSON_IsNumber(item) ? item->valuedouble : fallback;
 }
 
+static void read_meter(meter_t *meter, const cJSON *model, const char *name)
+{
+    const cJSON *item = cJSON_GetObjectItemCaseSensitive(model, name);
+    const cJSON *value = cJSON_GetObjectItemCaseSensitive(item, "value");
+    const cJSON *unit = cJSON_GetObjectItemCaseSensitive(item, "unit");
+    meter->present = cJSON_IsNumber(value);
+    meter->value = meter->present ? value->valuedouble : 0;
+    /* The panel's font has no superscript three, so cubic units are written
+     * with a plain digit. */
+    size_t length = 0;
+    for (const char *c = cJSON_IsString(unit) ? unit->valuestring : "";
+         *c != '\0' && length < sizeof(meter->unit) - 1; c++) {
+        if ((unsigned char)c[0] == 0xC2 && (unsigned char)c[1] == 0xB3) {
+            meter->unit[length++] = '3';
+            c++;
+        } else {
+            meter->unit[length++] = *c;
+        }
+    }
+    meter->unit[length] = '\0';
+}
+
 void page_energy_set_today(const cJSON *model)
 {
     today.available = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(model, "available"));
@@ -327,6 +376,8 @@ void page_energy_set_today(const cJSON *model)
     today.battery_in_kwh = number_or(model, "battery_in_kwh", 0);
     today.battery_out_kwh = number_or(model, "battery_out_kwh", 0);
     today.consumption_kwh = number_or(model, "consumption_kwh", 0);
+    read_meter(&gas, model, "gas");
+    read_meter(&water, model, "water");
     ui_set_page_empty("energy", !today.available);
     if (root != NULL) {
         rebuild();
