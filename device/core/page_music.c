@@ -14,7 +14,7 @@
 #define EQ_MAX 150
 #define EQ_REST 10
 
-typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS } view_t;
+typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS, VIEW_SEARCH } view_t;
 typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_AUDIOBOOKS, TAB_COUNT } tab_t;
 typedef enum { PLAY_IDLE, PLAY_PAUSED, PLAY_PLAYING } play_state_t;
 
@@ -106,6 +106,7 @@ static double elapsed_now(const player_t *player)
 /* ---- Rebuilding -------------------------------------------------------- */
 
 static void rebuild(void);
+static void result_clicked(lv_event_t *event);
 
 static void rebuild_async(void *unused)
 {
@@ -489,7 +490,274 @@ static const char *kind_symbol(const char *kind)
     if (strcmp(kind, "audiobook") == 0) {
         return LV_SYMBOL_FILE;
     }
+    if (strcmp(kind, "track") == 0) {
+        return LV_SYMBOL_AUDIO;
+    }
+    if (strcmp(kind, "artist") == 0) {
+        return LV_SYMBOL_PLAY;
+    }
     return strcmp(kind, "album") == 0 ? LV_SYMBOL_IMAGE : LV_SYMBOL_LIST;
+}
+
+/* ---- Search: a text box, an on-screen keyboard and the results ---- */
+
+#define MAX_RESULTS 36
+#define SEARCH_DELAY_MS 700
+#define KEYBOARD_HEIGHT 188
+
+typedef struct {
+    char key[12];
+    char name[64];
+    char sub[48];
+    char kind[12];
+} result_t;
+
+/* The filters above the results: everything, or one kind. */
+static const struct {
+    str_id_t title;
+    const char *kind;
+} FILTERS[] = {
+    {STR_ALL, NULL},           {STR_ARTISTS, "artist"}, {STR_ALBUMS, "album"},
+    {STR_TRACKS, "track"},     {STR_PLAYLISTS, "playlist"},
+    {STR_RADIO, "radio"},      {STR_AUDIOBOOKS, "audiobook"},
+};
+#define FILTER_COUNT ((int)(sizeof(FILTERS) / sizeof(FILTERS[0])))
+
+static result_t results[MAX_RESULTS];
+static int result_count;
+static char search_text[64];  /* what is in the box */
+static char search_asked[64]; /* what the hub was last asked for */
+static bool search_waiting;
+static bool keyboard_shown = true;
+static int filter;
+static lv_obj_t *search_box, *search_list, *keyboard;
+static lv_timer_t *search_timer;
+
+static void fill_results(void)
+{
+    if (search_list == NULL) {
+        return;
+    }
+    lv_obj_clean(search_list);
+    int shown = 0;
+    for (int i = 0; i < result_count; i++) {
+        const result_t *result = &results[i];
+        if (FILTERS[filter].kind != NULL && strcmp(result->kind, FILTERS[filter].kind) != 0) {
+            continue;
+        }
+        char text[128];
+        if (result->sub[0] != '\0') {
+            snprintf(text, sizeof(text), "%s  \xE2\x80\xA2  %s", result->name, result->sub);
+        } else {
+            snprintf(text, sizeof(text), "%s", result->name);
+        }
+        lv_obj_t *row = list_row(search_list, kind_symbol(result->kind), text, UI_COLOR_TEXT,
+                                 result_clicked, i);
+        lv_obj_set_height(row, 42);
+        lv_obj_set_style_text_font(lv_obj_get_child(row, 1), &lv_font_montserrat_16, 0);
+        lv_obj_set_width(lv_obj_get_child(row, 1), lv_pct(72));
+        char kind[24];
+        snprintf(kind, sizeof(kind), "kind_%s", result->kind);
+        lv_obj_align(label(row, tr_key(kind), &lv_font_montserrat_14, UI_COLOR_MUTED),
+                     LV_ALIGN_RIGHT_MID, 0, 0);
+        shown++;
+    }
+    if (shown == 0) {
+        const char *hint = search_waiting              ? tr(STR_SEARCHING)
+                           : search_asked[0] != '\0' ? tr(STR_NO_RESULTS)
+                                                      : tr(STR_SEARCH_HINT);
+        lv_obj_t *note = label(search_list, hint, &lv_font_montserrat_16, UI_COLOR_MUTED);
+        lv_obj_set_style_pad_all(note, 12, 0);
+    }
+}
+
+/* Ask the hub. The query goes inside a JSON string, so quotes and
+ * backslashes are escaped. */
+static void send_search(void)
+{
+    const char *start = search_text;
+    while (*start == ' ') {
+        start++;
+    }
+    if (strlen(start) < 2 || strcmp(start, search_asked) == 0) {
+        return;
+    }
+    snprintf(search_asked, sizeof(search_asked), "%s", start);
+    char value[140] = "\"";
+    size_t length = 1;
+    for (const char *c = start; *c != '\0' && length < sizeof(value) - 3; c++) {
+        if (*c == '"' || *c == '\\') {
+            value[length++] = '\\';
+        }
+        if ((unsigned char)*c >= 0x20) {
+            value[length++] = *c;
+        }
+    }
+    value[length++] = '"';
+    value[length] = '\0';
+    search_waiting = true;
+    result_count = 0;
+    fill_results();
+    panel_send_command("music", "search", "", value);
+}
+
+static void search_due(lv_timer_t *timer)
+{
+    lv_timer_pause(timer);
+    send_search();
+}
+
+static void search_changed(lv_event_t *event)
+{
+    snprintf(search_text, sizeof(search_text), "%s",
+             lv_textarea_get_text(lv_event_get_target_obj(event)));
+    if (search_timer == NULL) {
+        search_timer = lv_timer_create(search_due, SEARCH_DELAY_MS, NULL);
+    }
+    /* Wait for a pause in the typing before asking. */
+    lv_timer_reset(search_timer);
+    lv_timer_resume(search_timer);
+}
+
+static void set_keyboard(bool shown)
+{
+    if (keyboard_shown != shown) {
+        keyboard_shown = shown;
+        queue_rebuild();
+    }
+}
+
+static void keyboard_done(lv_event_t *event)
+{
+    /* The tick sends the search now; the other key just puts the keyboard away. */
+    if (lv_event_get_code(event) == LV_EVENT_READY) {
+        send_search();
+    }
+    set_keyboard(false);
+}
+
+static void search_box_clicked(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    set_keyboard(true);
+}
+
+static void search_cleared(lv_event_t *event)
+{
+    LV_UNUSED(event);
+    search_text[0] = search_asked[0] = '\0';
+    result_count = 0;
+    search_waiting = false;
+    keyboard_shown = true;
+    queue_rebuild();
+}
+
+static void filter_clicked(lv_event_t *event)
+{
+    filter = (int)(intptr_t)lv_event_get_user_data(event);
+    queue_rebuild();
+}
+
+static void result_clicked(lv_event_t *event)
+{
+    const player_t *player = current();
+    const result_t *result = &results[(intptr_t)lv_event_get_user_data(event)];
+    if (player != NULL) {
+        char value[20];
+        snprintf(value, sizeof(value), "\"%s\"", result->key);
+        panel_send_command("music", "play_item", player->key, value);
+    }
+    show_view(VIEW_NOW);
+}
+
+static void build_search(int width, int height)
+{
+    lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
+                        open_view, VIEW_BROWSE),
+                 LV_ALIGN_TOP_LEFT, 16, 8);
+
+    search_box = lv_textarea_create(root);
+    lv_textarea_set_one_line(search_box, true);
+    lv_textarea_set_max_length(search_box, sizeof(search_text) - 1);
+    lv_textarea_set_placeholder_text(search_box, tr(STR_SEARCH));
+    lv_textarea_set_text(search_box, search_text);
+    lv_obj_set_pos(search_box, 76, 8);
+    lv_obj_set_size(search_box, width - 76 - 16 - 58, 48);
+    lv_obj_set_style_radius(search_box, 24, 0);
+    lv_obj_set_style_bg_color(search_box, UI_COLOR_CARD, 0);
+    lv_obj_set_style_border_width(search_box, 2, 0);
+    lv_obj_set_style_border_color(search_box, UI_COLOR_ACCENT, 0);
+    lv_obj_set_style_text_color(search_box, UI_COLOR_TEXT, 0);
+    lv_obj_set_style_text_font(search_box, &lv_font_montserrat_20, 0);
+    lv_obj_set_style_pad_hor(search_box, 20, 0);
+    lv_obj_set_style_pad_ver(search_box, 10, 0);
+    lv_obj_add_event_cb(search_box, search_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(search_box, search_box_clicked, LV_EVENT_CLICKED, NULL);
+    lv_obj_align(button(root, LV_SYMBOL_CLOSE, &lv_font_montserrat_16, 48, 48, UI_COLOR_CARD,
+                        search_cleared, 0),
+                 LV_ALIGN_TOP_RIGHT, -16, 8);
+
+    int x = 16;
+    for (int i = 0; i < FILTER_COUNT; i++) {
+        lv_obj_t *pill = button(root, tr(FILTERS[i].title), &lv_font_montserrat_14, LV_SIZE_CONTENT,
+                                30, i == filter ? UI_COLOR_ACCENT : UI_COLOR_CARD, filter_clicked, i);
+        lv_obj_set_style_pad_hor(pill, 13, 0);
+        lv_obj_set_pos(pill, x, 62);
+        lv_obj_update_layout(pill);
+        x += lv_obj_get_width(pill) + 8;
+    }
+
+    int list_height = height - 98 - (keyboard_shown ? KEYBOARD_HEIGHT + 6 : 0);
+    search_list = list_below_header(width, height);
+    lv_obj_set_pos(search_list, 16, 98);
+    lv_obj_set_height(search_list, list_height);
+    lv_obj_set_style_pad_all(search_list, 4, 0);
+    lv_obj_set_style_pad_row(search_list, 0, 0);
+    fill_results();
+
+    if (keyboard_shown) {
+        keyboard = lv_keyboard_create(root);
+        lv_obj_set_align(keyboard, LV_ALIGN_TOP_LEFT);
+        lv_obj_set_size(keyboard, width, KEYBOARD_HEIGHT);
+        lv_obj_set_pos(keyboard, 0, height - KEYBOARD_HEIGHT);
+        lv_obj_set_style_text_font(keyboard, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_bg_color(keyboard, lv_color_hex(0x161d26), 0);
+        lv_keyboard_set_textarea(keyboard, search_box);
+        /* A finger sliding across the keys must not swipe to the next page. */
+        lv_obj_set_scroll_chain_hor(keyboard, false);
+        lv_obj_set_scroll_chain_hor(search_box, false);
+        lv_obj_add_event_cb(keyboard, keyboard_done, LV_EVENT_READY, NULL);
+        lv_obj_add_event_cb(keyboard, keyboard_done, LV_EVENT_CANCEL, NULL);
+    }
+}
+
+void page_music_set_search(const cJSON *model)
+{
+    /* Answers to an earlier query are out of date. */
+    const cJSON *query = cJSON_GetObjectItemCaseSensitive(model, "query");
+    if (!cJSON_IsString(query) || strcmp(query->valuestring, search_asked) != 0) {
+        return;
+    }
+    search_waiting = false;
+    result_count = 0;
+    const cJSON *entry;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, "results"))
+    {
+        if (result_count >= MAX_RESULTS) {
+            break;
+        }
+        result_t *result = &results[result_count];
+        copy_string(result->key, sizeof(result->key), entry, "key");
+        copy_string(result->name, sizeof(result->name), entry, "name");
+        copy_string(result->sub, sizeof(result->sub), entry, "sub");
+        copy_string(result->kind, sizeof(result->kind), entry, "kind");
+        if (result->key[0] != '\0') {
+            result_count++;
+        }
+    }
+    if (root != NULL && view == VIEW_SEARCH) {
+        fill_results();
+    }
 }
 
 static void build_browse(int width, int height)
@@ -507,6 +775,9 @@ static void build_browse(int width, int height)
         lv_obj_update_layout(tab_button);
         x += lv_obj_get_width(tab_button) + 10;
     }
+    lv_obj_align(button(root, LV_SYMBOL_KEYBOARD, &lv_font_montserrat_20, 56, 48, UI_COLOR_CARD,
+                        open_view, VIEW_SEARCH),
+                 LV_ALIGN_TOP_RIGHT, -16, 8);
     if (item_count[tab] == 0) {
         lv_obj_align(label(root, tr(STR_NOTHING_HERE), &lv_font_montserrat_20, UI_COLOR_MUTED),
                      LV_ALIGN_CENTER, 0, 20);
@@ -555,9 +826,12 @@ static void rebuild(void)
     progress_bar = elapsed_label = duration_label = NULL;
     play_icon = mute_icon = volume_slider = NULL;
     play_button = volume_label = spinner = disc_icon = NULL;
+    search_box = search_list = keyboard = NULL;
 
     int width = lv_obj_get_width(root), height = lv_obj_get_height(root) - 24;
-    if (view == VIEW_BROWSE && player_count > 0) {
+    if (view == VIEW_SEARCH && player_count > 0) {
+        build_search(width, height);
+    } else if (view == VIEW_BROWSE && player_count > 0) {
         build_browse(width, height);
     } else if (view == VIEW_PLAYERS && player_count > 0) {
         build_players(width, height);
@@ -747,4 +1021,12 @@ void page_music_set_library(const cJSON *model)
     if (root != NULL && view == VIEW_BROWSE) {
         rebuild();
     }
+}
+
+/* For the headless renderer: the search view as if this had been typed and
+ * asked for. */
+void page_music_demo_search(const char *text)
+{
+    snprintf(search_text, sizeof(search_text), "%s", text);
+    snprintf(search_asked, sizeof(search_asked), "%s", text);
 }

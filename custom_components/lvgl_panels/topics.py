@@ -75,6 +75,10 @@ class Topics:
         """Retained topic for the weather, shared by all panels."""
         return f"{self.base}/shared/weather"
 
+    def search(self, panel_id: str) -> str:
+        """Topic for a panel's search results. Not retained."""
+        return f"{self.base}/panel/{panel_id}/search"
+
     def notify(self, panel_id: str) -> str:
         """Topic for notifications to a panel. Not retained."""
         return f"{self.base}/panel/{panel_id}/notify"

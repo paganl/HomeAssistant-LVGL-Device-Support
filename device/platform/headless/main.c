@@ -178,6 +178,19 @@ int main(int argc, char **argv)
     } else if (lights_view != 0) {
         page_lights_show_view(lights_view, light);
     }
+    if (music_view == 3) {
+        /* The search view, as after typing "miles d" and getting an answer. */
+        extern void panel_inject(const char *suffix, const char *payload);
+        extern void page_music_demo_search(const char *text);
+        page_music_demo_search("miles d");
+        panel_inject("search",
+                     "{\"query\":\"miles d\",\"results\":["
+                     "{\"key\":\"s1\",\"name\":\"Miles Davis\",\"sub\":\"\",\"kind\":\"artist\"},"
+                     "{\"key\":\"s2\",\"name\":\"Kind of Blue\",\"sub\":\"Miles Davis\",\"kind\":\"album\"},"
+                     "{\"key\":\"s3\",\"name\":\"Blue in Green\",\"sub\":\"Miles Davis\",\"kind\":\"track\"},"
+                     "{\"key\":\"s4\",\"name\":\"So What\",\"sub\":\"Miles Davis\",\"kind\":\"track\"},"
+                     "{\"key\":\"s5\",\"name\":\"Miles Davis Radio\",\"sub\":\"\",\"kind\":\"radio\"}]}");
+    }
     if (music_view != 0) {
         page_music_show_view(music_view);
     }

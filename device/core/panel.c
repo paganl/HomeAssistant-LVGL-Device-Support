@@ -72,6 +72,8 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     topic(name, sizeof(name), "notify");
     transport->subscribe(name, 1);
+    topic(name, sizeof(name), "search");
+    transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/media/#", shared_prefix);
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/weather", shared_prefix);
@@ -298,6 +300,12 @@ void panel_on_message(const char *name, const char *payload, size_t len)
         cJSON *model = cJSON_ParseWithLength(payload, len);
         if (model != NULL) {
             page_music_set_players(model);
+            cJSON_Delete(model);
+        }
+    } else if (strcmp(suffix, "search") == 0) {
+        cJSON *model = cJSON_ParseWithLength(payload, len);
+        if (model != NULL) {
+            page_music_set_search(model);
             cJSON_Delete(model);
         }
     } else if (strcmp(suffix, "notify") == 0) {

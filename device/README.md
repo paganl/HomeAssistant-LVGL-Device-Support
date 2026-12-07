@@ -17,7 +17,7 @@ The Raspberry Pi runs the same SDL program as the simulator, full screen and wit
 
 - The common frame: clock, connection state, swipeable pages with page dots.
 - The climate page: one zone on a dial that fills to the target, with a dot for the temperature now, humidity, and plus and minus. Up to three other zones are tiles; tap a tile to put that zone on the dial and control it. The ring glows while a zone is heating or cooling.
-- The music page: choose a player, browse favourites, playlists, radio and audiobooks, and control what is playing. The equaliser and the arc round the disc are decoration and move only while music plays. When a player starts playing and the one on show is not, the page switches to the one that started, so music begun from another device appears on its own.
+- The music page: choose a player, browse favourites, playlists, radio and audiobooks, search Music Assistant with an on-screen keyboard, and control what is playing. The equaliser and the arc round the disc are decoration and move only while music plays. When a player starts playing and the one on show is not, the page switches to the one that started, so music begun from another device appears on its own.
 - The lights page: one room at a time with a room switcher, scene buttons and all off. Tap toggles a light; press and hold opens brightness, warmth and colour.
 - The energy page: solar, grid, battery and home joined by lines, with today's totals and live power, in the layout of Home Assistant's energy distribution card.
 - The car page: battery level with the charge limit marked, range, charging status, power and finish time, and start and stop.
@@ -197,7 +197,7 @@ cmake --build build
 
 `--idle 1` renders the idle screen, and `--condition <name>` overrides the weather condition (for example `--idle 1 --condition snowy`).
 
-`--page` is the page's position (0 climate, 1 music, 2 lights, 3 energy, 4 car, 5 watch winder). `--lights-view` opens a view of the lights page: 1 rooms, 2 one light (chosen with `--light <position>`). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players.
+`--page` is the page's position (0 climate, 1 music, 2 lights, 3 energy, 4 car, 5 watch winder). `--lights-view` opens a view of the lights page: 1 rooms, 2 one light (chosen with `--light <position>`). `--music-view` opens a view of the music page: 0 now playing, 1 browse, 2 players, 3 search with sample results.
 
 ## Known limits
 

@@ -143,8 +143,9 @@ Intents use `"page":"music"` and the player's key:
 | `play`, `pause`, `next`, `previous` | none |
 | `set_volume` | 0 to 100 |
 | `mute` | `true` or `false` |
-| `play_item` | an item key from the library. The item replaces the player's queue and starts at once |
+| `play_item` | an item key from the library or from search results. The item replaces the player's queue and starts at once |
 | `refresh_library` | none |
+| `search` | the text to search for, 2 to 60 characters. No player key is needed |
 
 The ack for `play_item` carries the item's name in `message`, and the panel shows it, so you can see which item the hub started. A stream that reports no title shows the name of the item that was started.
 
@@ -152,7 +153,26 @@ The page follows the music: when a player starts and the one on show is not play
 
 A stream with no title shows the station name when the player reports one, else the name of the item started from a panel, else "Playing".
 
-Not built yet: album art, filtering playlists by provider, and search.
+### Search
+
+The browse view has a keyboard button that opens search: a text box, an on-screen keyboard, and the results.
+
+![Music search](docs/images/music-search-en.png)
+
+- The panel asks the hub after a short pause in typing, or at once when the tick key is pressed. The tick also puts the keyboard away so the whole list shows; tap the text box to bring it back.
+- The hub calls Music Assistant's `search` action, which covers the library and the streaming providers, for up to six each of artists, albums, tracks, playlists, radio stations and audiobooks.
+- Results are sent once, only to the panel that asked, on `<base>/panel/<id>/search`:
+
+  ```json
+  {"query":"miles d","results":[{"key":"a1b2c3d4","name":"Kind of Blue","sub":"Miles Davis","kind":"album"}]}
+  ```
+
+- The pills above the results filter by kind on the panel; no new search is made.
+- Tapping a result plays it on the selected player, like any other item. The hub remembers the last 300 items found, so an old result can still be played.
+
+The keyboard is the graphics library's own, with letters, digits and common punctuation. Names with accented letters show a box for each letter the panel's font lacks.
+
+Not built yet: album art and filtering playlists by provider.
 
 ### Feedback on the panel
 
