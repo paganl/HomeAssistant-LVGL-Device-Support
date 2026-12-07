@@ -441,7 +441,17 @@ static bool backdrop_make(int width, int height)
 
     lv_color_t ground_color = UI_COLOR_BG;
     const float ground[3] = {ground_color.blue, ground_color.green, ground_color.red};
-    const float wash_strength = 0.26f;
+    /* The faint copy must show on a real screen and with a dark cover, so it
+     * is mixed in firmly, and a dark cover is brightened first: up to three
+     * times, towards a middling brightness. */
+    const float wash_strength = 0.42f;
+    long total = 0;
+    for (int i = 0; i < WASH_SIZE * WASH_SIZE * 3; i++) {
+        total += wash[i];
+    }
+    float mean = (float)total / (float)(WASH_SIZE * WASH_SIZE * 3);
+    float gain = mean < 1.0f ? 3.0f : 105.0f / mean;
+    gain = gain < 1.0f ? 1.0f : gain > 3.0f ? 3.0f : gain;
     int side = height; /* the cover is a square as tall as the page */
     float full = 0.29f * (float)side, run = 0.58f * (float)side;
     float wash_scale = (float)WASH_SIZE / (float)width;
@@ -456,7 +466,9 @@ static bool backdrop_make(int width, int height)
             sample(wash, WASH_SIZE, (float)x * wash_scale - 0.5f,
                    ((float)y + (float)(width - height) / 2) * wash_scale - 0.5f, color);
             for (int c = 0; c < 3; c++) {
-                pixel[c] = ground[c] + (color[c] - ground[c]) * wash_strength;
+                float lit = color[c] * gain;
+                lit = lit > 255.0f ? 255.0f : lit;
+                pixel[c] = ground[c] + (lit - ground[c]) * wash_strength;
             }
             float across = (float)x < full ? 1.0f : 1.0f - ((float)x - full) / run;
             if (x < side && across > 0) {
