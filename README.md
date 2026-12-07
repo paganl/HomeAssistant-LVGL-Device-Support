@@ -176,7 +176,26 @@ The browse view has a keyboard button that opens search: a text box, an on-scree
 
 The keyboard is the graphics library's own, with letters, digits and common punctuation. Names with accented letters show a box for each letter the panel's font lacks.
 
-Not built yet: album art and filtering playlists by provider.
+### Album art
+
+The now-playing view shows the cover of what is playing as the background of the left card, with the equaliser over it. Without a cover it shows the drawn disc.
+
+![Album art](docs/images/music-art-en.png)
+
+The panel fetches the picture itself, so Home Assistant does no work for it and no picture travels over MQTT:
+
+1. The hub adds `image` to the player's state: the address of the cover, or `null`. It uses the player's own address for the picture. For Music Assistant that is its server's picture service, which needs no login; the hub asks it for a 420-pixel JPEG by setting `size` and `fmt` in the address.
+2. The panel fetches that address, decodes the JPEG or PNG, takes the middle square and scales it to the height of the card; the card shows the middle of it.
+
+What this needs and where it stops:
+
+- **Panels must be able to reach the Music Assistant server** (by default port 8095) over HTTP, and the web for covers that streaming services host themselves.
+- **Home Assistant's own proxied picture address is never sent to a panel.** It carries an access token and works only through Home Assistant. A player whose only picture is that one shows the disc.
+- **The picture is fetched once per cover**, in the background; the title changes first and the cover follows. A cover that cannot be fetched leaves the disc and is not retried until the track changes.
+- **Not shown:** covers in the browse lists and in search results.
+- The Raspberry Pi and simulator builds have this when libcurl is present at build time; a build without it leaves the disc. An ESP32 build would need its own fetcher.
+
+Not built yet: filtering playlists by provider.
 
 ### Feedback on the panel
 
@@ -378,6 +397,8 @@ The integration tracks the Home Assistant [integration quality scale](https://de
 ## Credits
 
 The panel's icons are from [Material Design Icons](https://pictogrammers.com/library/mdi/) by Pictogrammers, used under the Apache License 2.0. `tools/make_icon_font.py` renders the chosen icons into the fonts in `device/core/fonts/`.
+
+Covers are decoded with [stb_image](https://github.com/nothings/stb) by Sean Barrett, which is in the public domain, and fetched with [libcurl](https://curl.se/libcurl/).
 
 ## Licence
 

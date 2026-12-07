@@ -22,6 +22,8 @@
 
 #include "lvgl.h"
 #include "panel.h"
+#include "art.h"
+#include "art.h"
 #include "touch.h"
 #include "ui.h"
 
@@ -270,8 +272,12 @@ int main(int argc, char **argv)
 
     uint32_t last_attempt = tick();
     uint32_t started = tick();
+    art_init();
+    art_init();
     for (;;) {
         lv_timer_handler();
+        art_poll();
+        art_poll();
         if (snapshot != NULL && tick() - started > 2000) {
             /* Save what is on screen to a BMP file and stop: a way to check
              * the picture on a machine with no display. */

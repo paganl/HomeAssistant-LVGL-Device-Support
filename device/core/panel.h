@@ -8,6 +8,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define PANEL_CONTRACT_VERSION 1
 
@@ -24,6 +25,17 @@ typedef struct {
     int width;
     int height;
 } panel_info_t;
+
+/* Album art. The core cannot fetch pictures itself: a platform that can
+ * registers a function that fetches the picture at an address, decodes it and
+ * scales it to a square of the given size. When it is done the platform
+ * calls panel_art_ready on the UI thread with size x size pixels of red,
+ * green and blue, or with NULL if the picture could not be had. Without a
+ * fetcher the music page keeps its drawn disc. */
+#define PANEL_ART_SIZE 408
+typedef void (*panel_art_fetch_t)(const char *url, int size);
+void panel_set_art_fetcher(panel_art_fetch_t fetch);
+void panel_art_ready(const char *url, const uint8_t *rgb, int size);
 
 /* Build the UI on the default display. Call once, after lv_init() and after
  * the display exists. The structs must outlive the panel. */

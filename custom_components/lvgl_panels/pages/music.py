@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 import voluptuous as vol
+from yarl import URL
 
 from homeassistant.components.media_player import (
     ATTR_MEDIA_ALBUM_NAME,
@@ -22,6 +23,7 @@ from homeassistant.components.media_player import (
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    ATTR_ENTITY_PICTURE,
     SERVICE_MEDIA_NEXT_TRACK,
     SERVICE_MEDIA_PAUSE,
     SERVICE_MEDIA_PLAY,
@@ -38,7 +40,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 
-from ..const import MAX_MUSIC_PLAYERS, MUSIC_ASSISTANT_DOMAIN, MUSIC_LIBRARY_LIMIT
+from ..const import (
+    MAX_MUSIC_PLAYERS,
+    MUSIC_ART_SIZE,
+    MUSIC_ASSISTANT_DOMAIN,
+    MUSIC_LIBRARY_LIMIT,
+)
 from .common import CommandDone, CommandError, entity_area, opaque_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -155,7 +162,31 @@ def build_player(
         "position_at": int(updated_at.timestamp()) if updated_at else None,
         "volume": round(volume * 100) if volume is not None else None,
         "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
+        "image": _image_url(hass, entity_id, attrs) if active else None,
     }
+
+
+def _image_url(hass: HomeAssistant, entity_id: str, attrs: Any) -> str | None:
+    """Return an address a panel can fetch the cover from, or None.
+
+    The player's own address for the picture is used: for Music Assistant
+    that is its server, which needs no login. Home Assistant's proxied
+    address is never passed on, as it carries an access token and only works
+    through Home Assistant. Music Assistant's picture service is asked for a
+    small JPEG, so that a panel never has to shrink a large picture.
+    """
+    component = hass.data.get(MEDIA_PLAYER_DOMAIN)
+    entity = component.get_entity(entity_id) if component is not None else None
+    url = getattr(entity, "media_image_url", None) or attrs.get(ATTR_ENTITY_PICTURE)
+    if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+        return None
+    try:
+        parsed = URL(url)
+    except ValueError:
+        return None
+    if "/imageproxy" in parsed.path:
+        parsed = parsed.update_query(size=str(MUSIC_ART_SIZE), fmt="jpg")
+    return str(parsed)
 
 
 def _artist_of(item: dict[str, Any]) -> str:

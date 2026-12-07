@@ -22,7 +22,8 @@ ENV_FILE=/etc/lvgl-panel.env
 
 echo "== Installing build tools and libraries"
 apt-get update
-apt-get install -y cmake ninja-build pkg-config git gcc libsdl2-dev libmosquitto-dev
+apt-get install -y cmake ninja-build pkg-config git gcc libsdl2-dev libmosquitto-dev \
+    libcurl4-openssl-dev
 
 echo "== Building (the first build downloads LVGL and takes several minutes)"
 sudo -u "$RUN_AS" cmake -S "$DEVICE_DIR" -B "$BUILD_DIR" -G Ninja -DPANEL_BUILD_HEADLESS=OFF

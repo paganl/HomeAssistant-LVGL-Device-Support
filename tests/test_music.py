@@ -162,6 +162,7 @@ async def test_players_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -
         "position_at": 1_800_000_000,
         "volume": 40,
         "muted": False,
+        "image": None,
     }
     assert _published(mqtt_mock, _player_topic(KITCHEN))[-1]["state"] == "idle"
     payloads = [call.args[1] for call in mqtt_mock.async_publish.call_args_list]
@@ -216,6 +217,66 @@ async def test_playback_started_elsewhere(
     state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
     assert state["state"] == "playing"
     assert state["title"] == "NPO Radio 2"
+
+
+async def test_cover_address(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """A panel is given an address it can fetch the cover from itself."""
+    await _setup_panel(hass, config_entry)
+
+    async def image(picture: str | None, state: str = "playing") -> str | None:
+        attrs = {"friendly_name": "Kitchen", "media_title": picture or "none"}
+        if picture:
+            attrs["entity_picture"] = picture
+        hass.states.async_set(KITCHEN, state, attrs)
+        await hass.async_block_till_done()
+        await _tick(hass)
+        return _published(mqtt_mock, _player_topic(KITCHEN))[-1]["image"]
+
+    # Music Assistant's picture service is asked for a small JPEG.
+    assert (
+        await image("http://10.0.0.3:8095/imageproxy/abc123?size=512&fmt=png")
+        == "http://10.0.0.3:8095/imageproxy/abc123?size=420&fmt=jpg"
+    )
+    # A picture elsewhere on the web is passed on as it is.
+    assert (
+        await image("https://i.example.com/cover/640.jpg")
+        == "https://i.example.com/cover/640.jpg"
+    )
+    # Home Assistant's own proxied address carries a token and is not passed on.
+    assert await image("/api/media_player_proxy/x?token=secret&cache=1") is None
+    assert await image(None) is None
+    # Nothing is playing: no cover.
+    assert await image("https://i.example.com/cover/640.jpg", "idle") is None
+
+
+async def test_cover_address_from_the_player(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """The player's own address is preferred to the one Home Assistant shows."""
+    await _setup_panel(hass, config_entry)
+
+    class Component:
+        def get_entity(self, entity_id: str):
+            entity = type("Entity", (), {})()
+            entity.media_image_url = "http://10.0.0.3:8095/imageproxy/fromplayer"
+            return entity if entity_id == KITCHEN else None
+
+    hass.data["media_player"] = Component()
+    hass.states.async_set(
+        KITCHEN,
+        "playing",
+        {
+            "friendly_name": "Kitchen",
+            "entity_picture": "/api/media_player_proxy/x?token=secret",
+        },
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
+    assert (
+        state["image"] == "http://10.0.0.3:8095/imageproxy/fromplayer?size=420&fmt=jpg"
+    )
+    assert "token" not in json.dumps(state)
 
 
 async def test_dropped_player_is_cleared(
