@@ -40,7 +40,9 @@ PAGE_MUSIC: Final = "music"
 MAX_MUSIC_PLAYERS: Final = 8
 # The cover a panel is pointed to, in pixels along each side.
 MUSIC_ART_SIZE: Final = 420
-MUSIC_LIBRARY_LIMIT: Final = 50
+# How many items each tab of the browse view holds. A panel builds a row for
+# each, so this is a ceiling a small device can still handle.
+MUSIC_LIBRARY_LIMIT: Final = 200
 MUSIC_LIBRARY_REFRESH_MINUTES: Final = 30
 MUSIC_ASSISTANT_DOMAIN: Final = "music_assistant"
 
