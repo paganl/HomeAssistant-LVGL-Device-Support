@@ -6,28 +6,48 @@ Panels are thin renderers. A single hub inside Home Assistant (this custom integ
 
 The full design is in [docs/architecture.md](docs/architecture.md).
 
+![Music page with album art](docs/images/music-art-en.png)
+
+## What a panel shows
+
+A panel is a set of pages you swipe between, under a status bar with the clock, the weather, a notification bell and the connection state.
+
+| Page | What it does |
+| --- | --- |
+| [Climate](#climate-page) | Up to four zones: target temperature, mode, and off |
+| [Music](#music-page) | Music Assistant players: what is playing with its cover, browse, search, and speakers playing together |
+| [Lights](#lights-page) | The lights and scenes labelled for this panel, room by room |
+| [Energy](#energy-page) | Solar, grid, battery, gas and water from the Energy dashboard |
+| [Car](#car-page) | Battery, range, charging, start and stop |
+| [Watch winder](#watch-winder-page) | Turns, cycles, schedule, start and stop |
+
+Around the pages:
+
+- **[Idle screen](#weather-and-idle-screen):** a clock with the weather after two minutes without touch, in a day and a night layout.
+- **[Notifications](#notifications):** banners from Home Assistant over any page.
+- **[Empty pages are hidden](#pages-with-nothing-to-show)** until they have something to show.
+- **Language:** English or Dutch. The hub picks Home Assistant's language if the panel has it, else English.
+
+To get going: [install the integration](#installation), then [run a panel](#run-a-panel).
+
 ## Status
 
-Early development. This release contains the foundation of the hub:
+In daily use on one Raspberry Pi with the official 7-inch touchscreen. Still young: expect changes between versions.
 
 | Part | State |
 | --- | --- |
-| Hub: config flow, panel registration, availability, retained config | Working, tested |
-| Hub: climate page (view model and commands) | Working, tested |
-| Hub: music page (Music Assistant players, library, commands) | Working, tested against a stand-in for Music Assistant |
-| Hub: weather (conditions and four-hour rain forecast) | Working, tested against a stand-in forecast |
-| Hub: lights page (rooms, favourites, colour, scenes) | Working, tested |
-| Hub: energy page (from the Energy dashboard) | Working, tested against stand-in statistics |
-| Hub: watch winder page | Working, tested |
-| Hub: settings for entities (global on the integration, per panel on each panel) | Working, tested |
-| Hub: car page | Working, tested |
-| Hub: per-panel display settings (timeout, sleep, brightness) | Working, tested |
-| Hub: notifications (notify entities, an action, car charging alerts) | Working, tested |
+| Hub: setup, panel registration, availability, settings (global and per panel) | Working, tested |
+| Hub: climate, lights, car and watch winder pages | Working, tested |
+| Hub: music page (players, library, search, album art address) | Working, tested; in use with Music Assistant |
+| Hub: playing in several rooms (speaker groups) | Working in tests; new, and little tried with real speakers |
+| Hub: energy page (from the Energy dashboard, with gas and water) | Working, tested against stand-in statistics; in use |
+| Hub: weather, display settings, notifications | Working, tested |
 | Hub: adoption with pairing code | Not started (panels are registered as soon as they announce themselves) |
-| Device app: shared core, climate, music, lights, energy, car and watch winder pages, weather and idle screen, English and Dutch | Working in the simulator |
-| Device app: desktop simulator (macOS, Linux) | Builds and runs on Linux; not yet tried on macOS |
-| Device app: Raspberry Pi (full screen at boot, backlight) | Written; builds on Linux; not yet run on a Pi |
+| Device app: all pages, idle screen, notifications, English and Dutch | Working |
+| Device app: desktop simulator | Runs on macOS and Linux |
+| Device app: Raspberry Pi (full screen at boot, touch, backlight, rotation) | Running on a Pi with the official 7-inch touchscreen at 800 x 480; other screens untried |
 | Device app: ESP32 platform layer | Not started |
+| Device app: updates over the air | Not started; a Pi is updated with `git pull` and the install script |
 
 ## Prerequisites
 
@@ -56,6 +76,43 @@ Early development. This release contains the foundation of the hub:
 
 Only one hub can be set up. Setup fails with a clear message if the MQTT integration is not connected.
 
+## Run a panel
+
+### On a Raspberry Pi
+
+For a Pi running Raspberry Pi OS (Bookworm or later) with a touchscreen. Not for a Pi running Home Assistant OS.
+
+```bash
+sudo apt install -y git
+git clone https://github.com/paganl/HomeAssistant-LVGL-Device-Support.git
+cd HomeAssistant-LVGL-Device-Support/device
+sudo platform/pi/install.sh
+sudo nano /etc/lvgl-panel.env      # set PANEL_HOST, PANEL_USER, PANEL_PASSWORD
+sudo reboot
+```
+
+The script builds the panel and installs a service, `lvgl-panel`, that starts it full screen at boot. The panel then appears in Home Assistant under the integration, where you [configure it](#panel-entries-each-panels-own-configure-button).
+
+[device/README.md](device/README.md#raspberry-pi) has the rest: turning off a desktop or browser that starts on the screen now, a picture that is upside down, touch that does not respond, and removal.
+
+### On your computer
+
+The simulator opens the panel in an 800 x 480 window and talks to your broker like real hardware. See [device/README.md](device/README.md).
+
+### Updating
+
+Most changes touch one side only; a change to what the hub and the panels exchange touches both.
+
+- **Integration:** update **LVGL Panels** in HACS and restart Home Assistant.
+- **Raspberry Pi panel:**
+
+  ```bash
+  cd ~/HomeAssistant-LVGL-Device-Support && git pull
+  cd device && sudo platform/pi/install.sh
+  ```
+
+  The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust the first line if you cloned somewhere else.
+
 ## Settings
 
 There are two places for settings, and they do different jobs.
@@ -81,7 +138,7 @@ Every panel that connects appears in the list under the integration, with its ow
 | Music players | The players on the music page, in order | Every Music Assistant player |
 | Rooms on the lights page | Which rooms with labelled lights are offered, in order | Every room with labelled lights, own room first |
 | Favourite lights and scenes | Shown together as a Favourites room | None |
-| Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up | 120 |
+| Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up. The screen stays on the pages while this panel is playing music | 120 |
 | Sleep timer | Seconds on the clock and weather screen before the screen turns off; 0 never | 0 |
 | Brightness by day | Used while the sun is up | 80% |
 | Brightness at night | Used while the sun is down | 20% |
@@ -207,13 +264,13 @@ The now-playing view shows the cover of what is playing as the backdrop of the p
 The panel fetches the picture itself, so Home Assistant does no work for it and no picture travels over MQTT:
 
 1. The hub adds `image` to the player's state: the address of the cover, or `null`. It uses the player's own address for the picture. For Music Assistant that is its server's picture service, which needs no login; the hub asks it for a 512-pixel JPEG (the service accepts only a few fixed sizes) by setting `size` and `fmt` in the address.
-2. The panel fetches that address, decodes the JPEG or PNG, takes the middle square and scales it to the height of the card; the card shows the middle of it.
+2. The panel fetches that address, decodes the JPEG or PNG and takes the middle square. From it the panel makes the backdrop once per cover: the cover at the height of the page, and the blurred copy behind the rest. A dark cover is brightened for the copy so that it still colours the page.
 
 What this needs and where it stops:
 
 - **Panels must be able to reach the Music Assistant server** (by default port 8095) over HTTP, and the web for covers that streaming services host themselves.
 - **Home Assistant's own proxied picture address is never sent to a panel.** It carries an access token and works only through Home Assistant. A player whose only picture is that one shows the disc.
-- **The picture is fetched once per cover**, in the background; the title changes first and the cover follows. A cover that cannot be fetched leaves the disc and is not retried until the track changes.
+- **The picture is fetched once per cover**, in the background; the title changes first and the cover follows. A cover that cannot be fetched leaves the disc and is not retried until the track changes. The reason is written to the panel's log.
 - **Not shown:** covers in the browse lists and in search results.
 - The Raspberry Pi and simulator builds have this when libcurl is present at build time; a build without it leaves the disc. An ESP32 build would need its own fetcher.
 
@@ -221,7 +278,7 @@ Not built yet: filtering playlists by provider.
 
 ### Feedback on the panel
 
-Every intent is acknowledged on `<base>/panel/<id>/ack`. The panel shows a short message at the bottom of the screen when an intent is refused or fails (with Home Assistant's own error text where there is one), when no acknowledgement arrives within five seconds, and when it is not connected. The hub also writes each refusal and failure to the Home Assistant log.
+Every intent is acknowledged on `<base>/panel/<id>/ack`. The panel shows a short message at the bottom of the screen when an intent is refused or fails (with Home Assistant's own error text where there is one), when no acknowledgement arrives within five seconds (thirty for music, where starting a stream can take a while), and when it is not connected. The hub also writes each refusal and failure to the Home Assistant log.
 
 ## Lights page
 
@@ -363,12 +420,6 @@ The idle screen stays away while the panel itself is playing music: that is, whi
 
 Both keep moving so that nothing burns in: the content drifts slowly all the time, and at night the clock and the card swap sides every five minutes.
 
-## Pages with nothing to show
-
-A page is left out of the swipe order, and loses its dot, while it has nothing to show: the car page until the car is set up, the lights page until a light carries this panel's label, and so on. It comes back by itself as soon as it has something. If every page is empty the first one stays, with its hint.
-
-The panel decides this from the state it receives, so nothing needs configuring.
-
 The hub publishes one retained message on `<base>/shared/weather`:
 
 ```json
@@ -381,9 +432,15 @@ The hub publishes one retained message on `<base>/shared/weather`:
 - **High and low:** from the daily forecast, when the integration has one.
 - **Updates:** when the weather entity changes, at sunrise and sunset, and every 10 minutes.
 
+## Pages with nothing to show
+
+A page is left out of the swipe order, and loses its dot, while it has nothing to show: the car page until the car is set up, the lights page until a light carries this panel's label, and so on. It comes back by itself as soon as it has something. If every page is empty the first one stays, with its hint.
+
+The panel decides this from the state it receives, so nothing needs configuring.
+
 ## Device app and simulator
 
-The panel app lives in [`device/`](device/README.md). Its simulator opens the panel in an 800 x 480 window on your computer and talks to your broker like real hardware.
+The panel app lives in [`device/`](device/README.md): a core shared by every kind of panel, and a thin layer for each platform. The Raspberry Pi and the desktop simulator run the same program.
 
 ![Climate page](docs/images/climate-en.png)
 

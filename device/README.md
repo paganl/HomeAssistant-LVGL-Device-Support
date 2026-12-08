@@ -18,9 +18,9 @@ The Raspberry Pi runs the same SDL program as the simulator, full screen and wit
 
 - The common frame: clock, connection state, swipeable pages with page dots.
 - The climate page: one zone on a dial that fills to the target, with a dot for the temperature now, humidity, and plus and minus. Up to three other zones are tiles; tap a tile to put that zone on the dial and control it. The ring glows while a zone is heating or cooling. The mode at the top of the dial opens a list of the zone's modes, and the power button beside it turns the zone off, or on again.
-- The music page: choose a player, browse favourites, playlists, radio and audiobooks, search Music Assistant with an on-screen keyboard, and control what is playing. The now-playing view shows the cover of what is playing as the backdrop of the page, fading into the page, when the hub gives an address for it, fetched by the panel itself (it needs libcurl at build time; without it, or without a cover, a drawn disc is shown). The equaliser and the arc round the disc are decoration and move only while music plays. When a player starts playing and the one on show is not, the page switches to the one that started, so music begun from another device appears on its own.
+- The music page: choose a player, browse favourites, playlists, radio and audiobooks, search Music Assistant with an on-screen keyboard, control what is playing, and group speakers so that they play together. The now-playing view shows the cover of what is playing as the backdrop of the page, fading into the page, when the hub gives an address for it, fetched by the panel itself (it needs libcurl at build time; without it, or without a cover, a drawn disc is shown). The equaliser and the arc round the disc are decoration and move only while music plays. When a player starts playing and the one on show is not, the page switches to the one that started, so music begun from another device appears on its own.
 - The lights page: one room at a time with a room switcher, scene buttons and all off. Tap toggles a light; press and hold opens brightness, warmth and colour.
-- The energy page: solar, grid, battery and home joined by lines, with today's totals and live power, in the layout of Home Assistant's energy distribution card.
+- The energy page: solar, grid, battery, gas, water and home joined by lines, with today's totals and live power, in the layout of Home Assistant's energy distribution card.
 - The car page: battery level with the charge limit marked, range, charging status, power and finish time, and start and stop.
 - Display behaviour from the hub: screen timeout, sleep timer and brightness, per panel.
 - The watch winder page: today's turns, the current cycle, timing, the schedule, and start and stop.
@@ -89,9 +89,9 @@ Then build and run as on macOS.
 
 ## Raspberry Pi
 
-This has been written and builds on Linux, but has **not yet been run on a Pi**. Expect to adjust it.
+This runs on a Pi with the official 7-inch touchscreen (800 x 480). Other screens are untried.
 
-It is for a Pi running Raspberry Pi OS (Bookworm or later) with the official 7-inch touchscreen. It does not apply to a Pi running Home Assistant OS, which cannot run other programs this way.
+It is for a Pi running Raspberry Pi OS (Bookworm or later). It does not apply to a Pi running Home Assistant OS, which cannot run other programs this way.
 
 The panel draws straight to the display with no desktop, so the desktop, browser and screen saver are not needed and must not be running.
 
