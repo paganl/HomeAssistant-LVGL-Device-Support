@@ -165,6 +165,7 @@ async def test_players_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -
         "image": None,
         "can_group": False,
         "group": [],
+        "leader": None,
     }
     assert _published(mqtt_mock, _player_topic(KITCHEN))[-1]["state"] == "idle"
     payloads = [call.args[1] for call in mqtt_mock.async_publish.call_args_list]
@@ -580,6 +581,19 @@ async def test_group_is_reported(hass: HomeAssistant, mqtt_mock, config_entry) -
     state = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
     assert state["can_group"] is True
     assert state["group"] == [opaque_key(KITCHEN)]
+    assert state["leader"] is None
+
+    # The kitchen follows: its group is led by the lounge, which is listed first.
+    hass.states.async_set(
+        KITCHEN,
+        "playing",
+        {"friendly_name": "Kitchen", "group_members": [LOUNGE, KITCHEN]},
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
+    assert state["group"] == [opaque_key(LOUNGE)]
+    assert state["leader"] == opaque_key(LOUNGE)
 
 
 async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> None:

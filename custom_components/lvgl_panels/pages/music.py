@@ -172,6 +172,7 @@ def build_player(
         "image": _image_url(hass, entity_id, attrs) if active else None,
         "can_group": _can_group(state),
         "group": [opaque_key(member) for member in _group_of(state)],
+        "leader": _leader_key(state),
     }
 
 
@@ -179,6 +180,14 @@ def _can_group(state: Any) -> bool:
     """Return whether a player can play in step with others."""
     features = state.attributes.get(ATTR_SUPPORTED_FEATURES) or 0
     return bool(features & MediaPlayerEntityFeature.GROUPING)
+
+
+def _leader_key(state: Any) -> str | None:
+    """Return the key of the player that leads this one's group, if another does."""
+    members = state.attributes.get(ATTR_GROUP_MEMBERS)
+    if not _group_of(state) or members[0] == state.entity_id:
+        return None
+    return opaque_key(members[0]) if isinstance(members[0], str) else None
 
 
 def _group_of(state: Any) -> list[str]:

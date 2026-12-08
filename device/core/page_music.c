@@ -18,7 +18,7 @@
 #define EQ_MAX 150
 #define EQ_REST 10
 
-typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS, VIEW_SEARCH } view_t;
+typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS, VIEW_SEARCH, VIEW_GROUP } view_t;
 typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_AUDIOBOOKS, TAB_COUNT } tab_t;
 typedef enum { PLAY_IDLE, PLAY_PAUSED, PLAY_PLAYING } play_state_t;
 
@@ -39,6 +39,7 @@ typedef struct {
     bool can_group;  /* it can play in step with other players */
     char group[MAX_PLAYERS][12]; /* the keys of those it plays in step with */
     int group_count;
+    char leader[12]; /* the key of the player that leads its group, if another does */
 } player_t;
 
 typedef struct {
@@ -715,20 +716,34 @@ static int group_size(const player_t *player)
     return count;
 }
 
-/* Add a player to the group of the one on show, or take it out. The tick
- * changes when the hub reports the new group, not before. */
+/* The player that leads the group of the one on show: itself, unless it
+ * follows another of the panel's players. Members are added to the leader
+ * and taken from it. */
+static const player_t *group_leader(void)
+{
+    const player_t *player = current();
+    for (int i = 0; player != NULL && i < player_count; i++) {
+        if (&players[i] != player && strcmp(players[i].key, player->leader) == 0) {
+            return &players[i];
+        }
+    }
+    return player;
+}
+
+/* Add a player to the group, or take it out. The tick changes when the hub
+ * reports the new group, not before. */
 static void group_clicked(lv_event_t *event)
 {
     const player_t *other = &players[(intptr_t)lv_event_get_user_data(event)];
-    const player_t *player = current();
-    if (player == NULL || other == player || pending_key[0] != '\0') {
+    const player_t *leader = group_leader();
+    if (leader == NULL || other == leader || pending_key[0] != '\0') {
         return;
     }
     char value[16];
     snprintf(value, sizeof(value), "\"%s\"", other->key);
     snprintf(pending_key, sizeof(pending_key), "%s", other->key);
     followed = false;
-    panel_send_command("music", together(player, other) ? "unjoin" : "join", player->key, value);
+    panel_send_command("music", together(leader, other) ? "unjoin" : "join", leader->key, value);
     queue_rebuild();
 }
 
@@ -1096,6 +1111,8 @@ static void build_browse(int width, int height)
     }
 }
 
+/* Choosing the player this panel works. Grouping players is a view of its
+ * own, reached from here, so that a touch on a player only ever chooses. */
 static void build_players(int width, int height)
 {
     lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
@@ -1103,9 +1120,19 @@ static void build_players(int width, int height)
                  LV_ALIGN_TOP_LEFT, 16, 8);
     lv_obj_set_pos(label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED), 80,
                    20);
-    lv_obj_t *list = list_below_header(width, height);
     const player_t *shown = current();
-    bool boxes = false;
+    if (shown->available && (shown->can_group || group_size(shown) > 0)) {
+        char text[64];
+        snprintf(text, sizeof(text), LV_SYMBOL_PLUS "  %s", tr(STR_GROUP_SPEAKERS));
+        lv_obj_t *group = button(root, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44,
+                                 UI_COLOR_CARD, open_view, VIEW_GROUP);
+        lv_obj_set_style_pad_hor(group, 18, 0);
+        lv_obj_set_style_border_width(group, 2, 0);
+        lv_obj_set_style_border_color(group, UI_COLOR_ACCENT, 0);
+        lv_obj_set_style_text_color(lv_obj_get_child(group, 0), UI_COLOR_ACCENT, 0);
+        lv_obj_align(group, LV_ALIGN_TOP_RIGHT, -16, 10);
+    }
+    lv_obj_t *list = list_below_header(width, height);
     for (int i = 0; i < player_count; i++) {
         const player_t *player = &players[i];
         const char *symbol = player->state == PLAY_PLAYING  ? LV_SYMBOL_PLAY
@@ -1123,34 +1150,75 @@ static void build_players(int width, int height)
         if (player->state == PLAY_PLAYING) {
             lv_obj_set_style_text_color(lv_obj_get_child(row, 0), COLOR_VIOLET, 0);
         }
-        /* A box to tick on every other player that can play in step with
-         * the one on show. A player already in step can always be taken
-         * out. */
-        bool in_step = i != selected && together(shown, player);
-        if (i == selected || !player->available ||
-            !(in_step || (shown->available && shown->can_group && player->can_group))) {
-            continue;
-        }
-        boxes = true;
-        lv_obj_set_width(lv_obj_get_child(row, 1), lv_pct(76));
-        bool pending = strcmp(pending_key, player->key) == 0;
-        lv_obj_t *tick = button(row, pending ? LV_SYMBOL_REFRESH : in_step ? LV_SYMBOL_OK : "",
-                                &lv_font_montserrat_16, 40, 40,
-                                in_step && !pending ? UI_COLOR_ACCENT : UI_COLOR_CARD,
-                                group_clicked, i);
-        lv_obj_set_style_radius(tick, 10, 0);
-        lv_obj_set_style_border_width(tick, 2, 0);
-        lv_obj_set_style_border_color(tick, in_step || pending ? UI_COLOR_ACCENT : UI_COLOR_MUTED,
-                                      0);
-        lv_obj_set_ext_click_area(tick, 10);
-        lv_obj_align(tick, LV_ALIGN_RIGHT_MID, -4, 0);
     }
-    if (boxes) {
-        /* What a tick means, over the column of boxes. */
-        char text[96];
-        snprintf(text, sizeof(text), tr(STR_GROUP_WITH), shown->name);
-        lv_obj_t *heading = label(root, text, &lv_font_montserrat_16, UI_COLOR_MUTED);
-        lv_obj_align(heading, LV_ALIGN_TOP_RIGHT, -28, 24);
+}
+
+/* A heading within a list. */
+static void list_heading(lv_obj_t *list, const char *text)
+{
+    lv_obj_t *heading = label(list, text, &lv_font_montserrat_16, UI_COLOR_MUTED);
+    lv_obj_set_style_pad_left(heading, 12, 0);
+    lv_obj_set_style_pad_top(heading, 8, 0);
+    lv_obj_set_style_pad_bottom(heading, 2, 0);
+}
+
+/* The members of the group, as Music Assistant shows them: the players in
+ * the group first, then those that could join. A touch on a row adds the
+ * player or takes it out. The leader is named in the title and is not in
+ * the list; if the player on show follows another, it is. */
+static void build_group(int width, int height)
+{
+    lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
+                        open_view, VIEW_PLAYERS),
+                 LV_ALIGN_TOP_LEFT, 16, 8);
+    const player_t *leader = group_leader();
+    char text[160];
+    snprintf(text, sizeof(text), "%s  \xE2\x80\xA2  %s", tr(STR_GROUP_MEMBERS), leader->name);
+    lv_obj_t *title = label(root, text, &lv_font_montserrat_20, UI_COLOR_MUTED);
+    lv_obj_set_width(title, width - 110);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_pos(title, 80, 20);
+    lv_obj_t *list = list_below_header(width, height);
+
+    bool any = false;
+    for (int pass = 0; pass < 2; pass++) {
+        /* First the players in the group, then the others. */
+        bool heading = false;
+        for (int i = 0; i < player_count; i++) {
+            const player_t *player = &players[i];
+            bool in_group = together(leader, player);
+            bool offered = in_group || (leader->available && leader->can_group &&
+                                        player->available && player->can_group);
+            if (player == leader || !offered || in_group != (pass == 0)) {
+                continue;
+            }
+            if (!heading) {
+                list_heading(list, tr(pass == 0 ? STR_GROUP_IN : STR_GROUP_OUT));
+                heading = true;
+            }
+            any = true;
+            bool pending = strcmp(pending_key, player->key) == 0;
+            lv_obj_t *row = list_row(list, LV_SYMBOL_AUDIO, player->name,
+                                     in_group ? UI_COLOR_ACCENT : UI_COLOR_TEXT, group_clicked, i);
+            lv_obj_set_width(lv_obj_get_child(row, 1), lv_pct(76));
+            /* The box is a label, so that a touch on it falls to the row. */
+            lv_obj_t *tick = label(row, pending ? LV_SYMBOL_REFRESH : in_group ? LV_SYMBOL_OK : "",
+                                   &lv_font_montserrat_16, UI_COLOR_TEXT);
+            lv_obj_set_size(tick, 36, 36);
+            lv_obj_set_style_text_align(tick, LV_TEXT_ALIGN_CENTER, 0);
+            lv_obj_set_style_pad_top(tick, 7, 0);
+            lv_obj_set_style_radius(tick, 10, 0);
+            lv_obj_set_style_border_width(tick, 2, 0);
+            lv_obj_set_style_border_color(
+                tick, in_group || pending ? UI_COLOR_ACCENT : UI_COLOR_MUTED, 0);
+            lv_obj_set_style_bg_color(tick, UI_COLOR_ACCENT, 0);
+            lv_obj_set_style_bg_opa(tick, in_group && !pending ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+            lv_obj_align(tick, LV_ALIGN_RIGHT_MID, -8, 0);
+        }
+    }
+    if (!any) {
+        snprintf(text, sizeof(text), tr(STR_GROUP_NONE), leader->name);
+        list_heading(list, text);
     }
 }
 
@@ -1169,6 +1237,8 @@ static void rebuild(void)
         build_search(width, height);
     } else if (view == VIEW_BROWSE && player_count > 0) {
         build_browse(width, height);
+    } else if (view == VIEW_GROUP && player_count > 0) {
+        build_group(lv_obj_get_width(root), lv_obj_get_height(root) - 24);
     } else if (view == VIEW_PLAYERS && player_count > 0) {
         build_players(width, height);
     } else {
@@ -1239,7 +1309,7 @@ void page_music_refresh(void)
     /* A change to a group that was refused is no longer under way. */
     bool was_pending = pending_key[0] != '\0';
     pending_key[0] = '\0';
-    if (root != NULL && view == VIEW_PLAYERS && was_pending) {
+    if (root != NULL && view == VIEW_GROUP && was_pending) {
         queue_rebuild();
     } else if (root != NULL) {
         refresh_now();
@@ -1332,6 +1402,7 @@ void page_music_set_player(const char *key, const cJSON *model)
                      member->valuestring);
         }
     }
+    copy_string(player->leader, sizeof(player->leader), model, "leader");
     bool regrouped = group_size(player) != grouped_before;
     if (pending_key[0] != '\0' && (regrouped || strcmp(pending_key, player->key) == 0)) {
         pending_key[0] = '\0';
@@ -1357,7 +1428,8 @@ void page_music_set_player(const char *key, const cJSON *model)
         }
         return;
     }
-    if (root != NULL && (view == VIEW_PLAYERS || (view == VIEW_NOW && regrouped))) {
+    if (root != NULL &&
+        (view == VIEW_PLAYERS || view == VIEW_GROUP || (view == VIEW_NOW && regrouped))) {
         /* The list shows every player; the view of what is playing names
          * the size of the group. */
         queue_rebuild();

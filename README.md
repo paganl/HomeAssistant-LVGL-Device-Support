@@ -135,7 +135,7 @@ The music page works through Home Assistant's [Music Assistant integration](http
 | Topic | Carries |
 | --- | --- |
 | `<base>/panel/<id>/state/music` | The players this panel offers, in order: `{"players":[{"key","name"}]}` |
-| `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available`, `image`, `can_group`, `group` |
+| `<base>/shared/media/<player key>/state` | One player's state, published once for all panels: `state`, `title`, `artist`, `album`, `duration`, `position`, `position_at`, `volume`, `muted`, `available`, `image`, `can_group`, `group`, `leader` |
 | `<base>/shared/media/library` | `favourites`, `playlists`, `radio` and `audiobooks`, each a list of `{"key","name","kind"}` (up to 200). Anything beyond that is reached with search |
 
 The library is read with Music Assistant's `get_library` action when the hub starts, every 30 minutes, and when a panel asks. Favourites are the favourite playlists, radio stations, albums and audiobooks. Audiobooks come from whichever sources Music Assistant has for them, such as Audible or Audiobookshelf; Music Assistant resumes a book where it was left.
@@ -183,14 +183,16 @@ Speakers can be made to play the same music in step, as with "Group members" in 
 
 ![Players and their group](docs/images/music-group-en.png)
 
-- Open the player list. Every other speaker that can play in step with the one on show has a box; tick it to add that speaker, untick it to take it out.
+- Choosing a player and grouping players are two separate views, so a touch on a player in the list only ever chooses it.
+- Open the player list and touch "Group speakers". The view is headed by the speaker that leads the group. "Players in group" are those playing in step with it; "Players" are those that could join. Touch a row to add that speaker or take it out.
+- If the player on show follows another speaker, the view shows that leader's group, with the player on show in it, so it can be taken out.
 - The tick changes when Home Assistant reports the new group, usually within a second. Until then the box shows that the change is under way.
 - The view of what is playing shows the size of the group beside the player's name, for example "Living room +1".
 - A panel can group only the players it offers.
 
 How it works:
 
-1. Each player's state carries `can_group` (the player supports grouping) and `group` (the keys of the players in step with it).
+1. Each player's state carries `can_group` (the player supports grouping), `group` (the keys of the players in step with it) and `leader` (the key of the player that leads its group, if another does).
 2. `join` and `unjoin` become Home Assistant's `media_player.join` and `media_player.unjoin`. If the player on show itself follows another, the newcomer joins that group's leader.
 3. Which speakers can play together is up to Music Assistant: as a rule only speakers of the same kind. If it refuses, the panel shows its message.
 
