@@ -347,3 +347,120 @@ async def test_remove_clears_lights_state(
     await _tick(hass)
     assert _published(mqtt_mock, LIGHTS_TOPIC) == [None]
     assert _published(mqtt_mock, _room_topic(lounge)) == [None]
+
+
+BLIND = "cover.lounge_blind"
+SHUTTER = "cover.study_shutter"
+
+
+async def _add_covers(hass: HomeAssistant) -> str:
+    """Add a labelled blind to the lounge and a shutter to a room without lights."""
+    areas = ar.async_get(hass)
+    study = areas.async_create("Study")
+    lounge = areas.async_get_area_by_name("Lounge")
+    entity_reg = er.async_get(hass)
+    label = next(iter(lr.async_get(hass).labels))
+    for name, area in (("lounge_blind", lounge), ("study_shutter", study)):
+        created = entity_reg.async_get_or_create(
+            "cover", "test", name, suggested_object_id=name
+        )
+        entity_reg.async_update_entity(
+            created.entity_id, area_id=area.id, labels={label}
+        )
+    # open, close, set position and stop; the shutter only opens and closes
+    hass.states.async_set(
+        BLIND,
+        "open",
+        {"friendly_name": "Blind", "current_position": 60, "supported_features": 15},
+    )
+    hass.states.async_set(
+        SHUTTER, "closed", {"friendly_name": "Shutter", "supported_features": 3}
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    return study.id
+
+
+async def test_covers_in_rooms(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """Labelled covers are offered with their room's lights, or in a room of their own."""
+    lounge, _ = await _setup_panel(hass, config_entry)
+    study = await _add_covers(hass)
+
+    names = [room["name"] for room in _published(mqtt_mock, LIGHTS_TOPIC)[-1]["rooms"]]
+    assert names == ["Lounge", "Kitchen", "Study"]
+    assert _published(mqtt_mock, _room_topic(lounge))[-1]["covers"] == [
+        {
+            "key": opaque_key(BLIND),
+            "name": "Blind",
+            "available": True,
+            "state": "open",
+            "position": 60,
+            "tilt": None,
+            "supports": ["position", "stop"],
+        }
+    ]
+    room = _published(mqtt_mock, _room_topic(study))[-1]
+    assert room["lights"] == []
+    assert room["covers"][0]["supports"] == []
+    assert room["covers"][0]["position"] is None
+
+    # A cover that moves is published like a light that changes.
+    hass.states.async_set(
+        BLIND,
+        "closing",
+        {"friendly_name": "Blind", "current_position": 40, "supported_features": 15},
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    cover = _published(mqtt_mock, _room_topic(lounge))[-1]["covers"][0]
+    assert (cover["state"], cover["position"]) == ("closing", 40)
+    payloads = [call.args[1] for call in mqtt_mock.async_publish.call_args_list]
+    assert not any("cover." in payload for payload in payloads if payload)
+
+
+async def test_cover_commands(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """Cover intents become service calls, and are checked first."""
+    lounge, _ = await _setup_panel(hass, config_entry)
+    await _add_covers(hass)
+    calls = {
+        name: async_mock_service(hass, "cover", name)
+        for name in (
+            "open_cover",
+            "close_cover",
+            "stop_cover",
+            "set_cover_position",
+            "set_cover_tilt_position",
+        )
+    }
+    blind, shutter = opaque_key(BLIND), opaque_key(SHUTTER)
+
+    assert (await _command(hass, mqtt_mock, action="cover_open", key=blind))["ok"]
+    assert calls["open_cover"][0].data == {"entity_id": BLIND}
+    assert (await _command(hass, mqtt_mock, action="cover_close", key=blind))["ok"]
+    assert (await _command(hass, mqtt_mock, action="cover_stop", key=blind))["ok"]
+    assert len(calls["close_cover"]) == len(calls["stop_cover"]) == 1
+    ack = await _command(hass, mqtt_mock, action="cover_position", key=blind, value=35)
+    assert ack["ok"]
+    assert calls["set_cover_position"][0].data == {"entity_id": BLIND, "position": 35}
+
+    ack = await _command(hass, mqtt_mock, action="covers_close", key=_room_key(lounge))
+    assert ack["ok"]
+    assert calls["close_cover"][1].data == {"entity_id": [BLIND]}
+
+    cases = [
+        ({"action": "cover_tilt", "key": blind, "value": 50}, "not_supported"),
+        ({"action": "cover_stop", "key": shutter}, "not_supported"),
+        ({"action": "cover_position", "key": blind, "value": 101}, "out_of_range"),
+        ({"action": "cover_position", "key": blind}, "invalid_value"),
+        ({"action": "cover_open", "key": opaque_key(LAMP)}, "unknown_key"),
+        ({"action": "covers_open", "key": "nope"}, "unknown_key"),
+    ]
+    for command, error in cases:
+        ack = await _command(hass, mqtt_mock, **command)
+        assert ack == {"id": "c1", "ok": False, "error": error}
+    assert not calls["set_cover_tilt_position"]
+    assert len(calls["open_cover"]) == 1
+
+    hass.states.async_set(BLIND, "unavailable")
+    ack = await _command(hass, mqtt_mock, action="cover_open", key=blind)
+    assert ack["error"] == "unavailable"

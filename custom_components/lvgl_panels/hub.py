@@ -545,7 +545,7 @@ class PanelHub:
         self._shared_rooms = wanted
         rooms_of: dict[str, list[str]] = {}
         for uid, room in wanted.items():
-            for entity_id in room.lights:
+            for entity_id in [*room.lights, *room.covers]:
                 rooms_of.setdefault(entity_id, []).append(uid)
 
         @callback

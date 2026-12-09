@@ -72,7 +72,14 @@ void panel_demo_load(const char *language)
         "\"supports\":[\"brightness\",\"color\"],\"hs\":[200,90]},"
         "{\"key\":\"l5\",\"name\":\"Cabinet\",\"available\":true,\"on\":false,\"supports\":[]},"
         "{\"key\":\"l6\",\"name\":\"Window sill\",\"available\":false}],"
-        "\"scenes\":[{\"key\":\"s1\",\"name\":\"Movie\"},{\"key\":\"s2\",\"name\":\"Bright\"}]}");
+        "\"scenes\":[{\"key\":\"s1\",\"name\":\"Movie\"},{\"key\":\"s2\",\"name\":\"Bright\"}],"
+        "\"covers\":["
+        "{\"key\":\"c1\",\"name\":\"Blind\",\"available\":true,\"state\":\"open\",\"position\":60,"
+        "\"tilt\":40,\"supports\":[\"position\",\"stop\",\"tilt\"]},"
+        "{\"key\":\"c2\",\"name\":\"Curtains\",\"available\":true,\"state\":\"closing\","
+        "\"position\":35,\"supports\":[\"position\",\"stop\"]},"
+        "{\"key\":\"c3\",\"name\":\"Shutter\",\"available\":true,\"state\":\"closed\","
+        "\"supports\":[]}]}");
     panel_inject_shared(
         "lights/r0/state",
         "{\"lights\":[{\"key\":\"l1\",\"name\":\"Ceiling\",\"available\":true,\"on\":true,\"brightness\":80,"
