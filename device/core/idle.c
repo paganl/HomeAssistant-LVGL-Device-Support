@@ -36,6 +36,9 @@ typedef enum { CARD_WEATHER, CARD_MUSIC, CARD_ENERGY, CARD_CAR, CARD_COUNT } car
 static lv_obj_t *screen;
 static lv_obj_t *content;
 static int width, height;
+/* A screen too narrow for the clock beside the weather, such as a 320 x 480
+ * ESP32 panel, gets everything in one column. */
+static bool small;
 static bool ring_mode;
 static lv_obj_t *clock_label, *date_label;
 /* Night layout */
@@ -91,7 +94,8 @@ static void build_rain(int x, int bottom)
     if (!weather->available || weather->rain_count == 0) {
         return;
     }
-    const int slot = 62, top = bottom - (BAR_HEIGHT + 68);
+    const int slot = small ? 70 : 62, bar_height = small ? 64 : BAR_HEIGHT;
+    const int top = bottom - (bar_height + 68);
     /* A forecast without a chance of rain shows the amount instead. */
     bool amounts = isnan(weather->rain[0].probability);
     lv_obj_set_pos(text(content, tr(amounts ? STR_RAIN_AMOUNT : STR_RAIN_NEXT_HOURS),
@@ -103,7 +107,7 @@ static void build_rain(int x, int bottom)
         bool has_chance = !isnan(hour->probability);
         double fraction = has_chance ? hour->probability / 100.0 : hour->mm / WEATHER_RAIN_FULL_MM;
         fraction = fraction > 1 ? 1 : fraction < 0 ? 0 : fraction;
-        int fill = (int)lround(BAR_HEIGHT * fraction);
+        int fill = (int)lround(bar_height * fraction);
         if (fraction > 0 && fill < 4) {
             fill = 4;
         }
@@ -115,12 +119,12 @@ static void build_rain(int x, int bottom)
         }
         centre_at(text(content, value, &lv_font_montserrat_16, COLOR_RAIN), centre, top);
 
-        lv_obj_t *track = ui_box(content, centre - BAR_WIDTH / 2, top + 24, BAR_WIDTH, BAR_HEIGHT);
+        lv_obj_t *track = ui_box(content, centre - BAR_WIDTH / 2, top + 24, BAR_WIDTH, bar_height);
         lv_obj_set_style_radius(track, 8, 0);
         lv_obj_set_style_bg_color(track, lv_color_white(), 0);
         lv_obj_set_style_bg_opa(track, LV_OPA_10, 0);
         if (fill > 0) {
-            lv_obj_t *bar = ui_box(content, centre - BAR_WIDTH / 2, top + 24 + BAR_HEIGHT - fill,
+            lv_obj_t *bar = ui_box(content, centre - BAR_WIDTH / 2, top + 24 + bar_height - fill,
                                    BAR_WIDTH, fill);
             lv_obj_set_style_radius(bar, fill < 16 ? fill / 2 : 8, 0);
             lv_obj_set_style_bg_color(bar, COLOR_RAIN, 0);
@@ -129,7 +133,7 @@ static void build_rain(int x, int bottom)
         if (!isnan(hour->temp)) {
             format_temp(value, sizeof(value), hour->temp, 0);
             centre_at(text(content, value, &lv_font_montserrat_16, UI_COLOR_TEXT), centre,
-                      top + BAR_HEIGHT + 30);
+                      top + bar_height + 30);
         }
         time_t at = (time_t)hour->at;
         struct tm local;
@@ -137,7 +141,7 @@ static void build_rain(int x, int bottom)
         /* Bars may stand for hours or for half hours. */
         strftime(value, sizeof(value), "%H:%M", &local);
         centre_at(text(content, value, &lv_font_montserrat_14, COLOR_DIM), centre,
-                  top + BAR_HEIGHT + 52);
+                  top + bar_height + 52);
     }
 }
 
@@ -155,17 +159,19 @@ static int chip(const char *symbol, lv_color_t color, const char *words, const c
     lv_obj_set_flex_align(box, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     text(box, symbol, &lv_font_montserrat_14, color);
     lv_obj_t *main = text(box, words, &lv_font_montserrat_14, UI_COLOR_TEXT);
-    lv_obj_set_style_max_width(main, 250, 0);
+    lv_obj_set_style_max_width(main, small ? 150 : 250, 0);
     lv_label_set_long_mode(main, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_height(main, lv_font_get_line_height(&lv_font_montserrat_14));
     if (remark != NULL && remark[0] != '\0') {
         lv_obj_t *extra = text(box, remark, &lv_font_montserrat_14, COLOR_DIM);
-        lv_obj_set_style_max_width(extra, 120, 0);
+        lv_obj_set_style_max_width(extra, small ? 70 : 120, 0);
         lv_label_set_long_mode(extra, LV_LABEL_LONG_MODE_DOTS);
         lv_obj_set_height(extra, lv_font_get_line_height(&lv_font_montserrat_14));
     }
     lv_obj_update_layout(box);
-    lv_obj_set_pos(box, right - lv_obj_get_width(box), bottom - 40);
+    /* Against the right edge, or in the middle of a small screen. */
+    int x = small ? (width - lv_obj_get_width(box)) / 2 : right - lv_obj_get_width(box);
+    lv_obj_set_pos(box, x, bottom - 40);
     return bottom - 50;
 }
 
@@ -174,6 +180,19 @@ static void build_chips(int right, int bottom)
     char value[48];
     double level, finish_at;
     bool charging;
+    const char *title, *artist, *player;
+    if (small) {
+        /* Room for one line only: the newest notification, else the music. */
+        const char *newest = notify_latest_unread();
+        if (newest != NULL) {
+            chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), newest, NULL, right, bottom);
+            return;
+        }
+        if (page_music_now_playing(&title, &artist, &player)) {
+            chip(LV_SYMBOL_PLAY, COLOR_VIOLET, title, player, right, bottom);
+            return;
+        }
+    }
     if (page_car_summary(&level, &charging, &finish_at)) {
         char remark[24] = "";
         if (charging && !isnan(finish_at)) {
@@ -189,17 +208,16 @@ static void build_chips(int right, int bottom)
     if (unread != NULL) {
         bottom = chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), unread, NULL, right, bottom);
     }
-    const char *title, *artist, *player;
     if (page_music_now_playing(&title, &artist, &player)) {
         chip(LV_SYMBOL_PLAY, COLOR_VIOLET, title, player, right, bottom);
     }
 }
 
-static void build_day(void)
+/* The sky: deep blue at night, blue on a clear day, slate under cloud.
+ * Returns the colour at the top, which the weather icon is drawn against. */
+static lv_color_t paint_sky(void)
 {
     const weather_view_t *weather = weather_view();
-    const int margin = 44;
-    /* The sky: deep blue at night, blue on a clear day, slate under cloud. */
     bool clear = strcmp(weather->condition, "sunny") == 0 ||
                  strcmp(weather->condition, "clear-night") == 0 ||
                  strcmp(weather->condition, "partlycloudy") == 0;
@@ -211,6 +229,14 @@ static void build_day(void)
     lv_obj_set_style_bg_color(screen, top, 0);
     lv_obj_set_style_bg_grad_color(screen, low, 0);
     lv_obj_set_style_bg_grad_dir(screen, LV_GRAD_DIR_VER, 0);
+    return top;
+}
+
+static void build_day(void)
+{
+    const weather_view_t *weather = weather_view();
+    const int margin = 44;
+    lv_color_t top = paint_sky();
 
     date_label = text(content, "", &lv_font_montserrat_20, COLOR_SOFT);
     lv_obj_set_pos(date_label, margin, 30);
@@ -238,6 +264,55 @@ static void build_day(void)
     }
     build_rain(margin - 8, height - 26);
     build_chips(width - margin, height - 30);
+}
+
+/* The same content in one column, for a small portrait screen: the date and
+ * the clock across the top, the weather under them, then the rain, and one
+ * line for what matters now. */
+static void build_small(void)
+{
+    const weather_view_t *weather = weather_view();
+    const int margin = 24;
+    lv_color_t top = paint_sky();
+
+    date_label = text(content, "", &lv_font_montserrat_20, COLOR_SOFT);
+    lv_obj_set_width(date_label, width);
+    lv_obj_set_style_text_align(date_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(date_label, 0, 16);
+    clock_label = text(content, "00:00", &font_clock_ring, UI_COLOR_TEXT);
+    lv_obj_set_width(clock_label, width);
+    lv_obj_set_style_text_align(clock_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(clock_label, 0, 50);
+
+    if (weather->available) {
+        char value[48];
+        lv_obj_set_pos(weather_icon_create(content, 80, weather->condition, weather->is_day, top),
+                       margin - 4, 150);
+        format_temp(value, sizeof(value), weather->temp, 1);
+        lv_obj_set_pos(text(content, value, &lv_font_montserrat_48, UI_COLOR_TEXT), margin + 88,
+                       154);
+        lv_obj_t *condition =
+            text(content, tr_key(weather->condition), &lv_font_montserrat_16, COLOR_SOFT);
+        lv_obj_set_width(condition, width - 2 * margin - 88);
+        lv_label_set_long_mode(condition, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(condition, lv_font_get_line_height(&lv_font_montserrat_16));
+        lv_obj_set_pos(condition, margin + 90, 210);
+        if (!isnan(weather->high) && !isnan(weather->low)) {
+            /* Whole degrees, one above the other, to stay clear of the
+             * temperature. */
+            char degrees[12];
+            format_temp(degrees, sizeof(degrees), weather->high, 0);
+            snprintf(value, sizeof(value), LV_SYMBOL_UP " %s", degrees);
+            lv_obj_align(text(content, value, &lv_font_montserrat_14, COLOR_DIM),
+                         LV_ALIGN_TOP_RIGHT, -margin, 164);
+            format_temp(degrees, sizeof(degrees), weather->low, 0);
+            snprintf(value, sizeof(value), LV_SYMBOL_DOWN " %s", degrees);
+            lv_obj_align(text(content, value, &lv_font_montserrat_14, COLOR_DIM),
+                         LV_ALIGN_TOP_RIGHT, -margin, 186);
+        }
+    }
+    build_rain((width - 4 * 70) / 2, 408);
+    build_chips(width - margin, height - 14);
 }
 
 /* ---- Night: a ring of seconds, and a card that changes ---- */
@@ -483,9 +558,13 @@ void idle_rebuild(void)
     ring_box = seconds_arc = card_box = card_tabs = NULL;
     /* The night layout is built round the energy card, so it is used only
      * when there is energy data. */
-    ring_mode = ui_is_night() && page_energy_summary(&a, &b, &c, &d);
+    /* The night layout is two things side by side, which a small screen has
+     * no room for: it keeps the one-column layout, under the night sky. */
+    ring_mode = !small && ui_is_night() && page_energy_summary(&a, &b, &c, &d);
     if (ring_mode) {
         build_night();
+    } else if (small) {
+        build_small();
     } else {
         build_day();
     }
@@ -497,6 +576,7 @@ void idle_create(lv_obj_t *parent, int screen_width, int screen_height)
     screen = parent;
     width = screen_width;
     height = screen_height;
+    small = width < 480;
     content = ui_box(parent, 0, 0, width, height);
     lv_obj_set_clickable(content, false);
     card = CARD_ENERGY;
@@ -505,7 +585,7 @@ void idle_create(lv_obj_t *parent, int screen_width, int screen_height)
 void idle_second(int seconds_shown)
 {
     double a, b, c, d;
-    bool want_ring = ui_is_night() && page_energy_summary(&a, &b, &c, &d);
+    bool want_ring = !small && ui_is_night() && page_energy_summary(&a, &b, &c, &d);
     time_t now = time(NULL);
     if (want_ring != ring_mode || clock_label == NULL || (!ring_mode && now % 60 == 0)) {
         /* The layout changed, or a minute passed: bring everything up to date. */
@@ -530,6 +610,9 @@ void idle_drift(int elapsed_ms)
 {
     phase += elapsed_ms / 1000.0;
     int reach_x = ring_mode ? 22 : 12, reach_y = ring_mode ? 28 : 10;
+    if (small) {
+        reach_x = reach_y = 8;
+    }
     lv_obj_set_style_translate_x(content, (int)lround(reach_x * sin(phase * 0.11)), 0);
     lv_obj_set_style_translate_y(content, (int)lround(reach_y * sin(phase * 0.073 + 1.0)), 0);
 }
