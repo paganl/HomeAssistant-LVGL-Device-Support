@@ -67,6 +67,18 @@ static void centre_at(lv_obj_t *obj, int x, int y)
     lv_obj_set_pos(obj, x - lv_obj_get_width(obj) / 2, y);
 }
 
+/* The idle screen itself is what takes a touch, to go back to the pages.
+ * Boxes are clickable by default and would keep the touches that land on
+ * them, and at night the ring and the card cover most of the screen. */
+static void pass_touches(lv_obj_t *obj)
+{
+    lv_obj_set_clickable(obj, false);
+    uint32_t count = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < count; i++) {
+        pass_touches(lv_obj_get_child(obj, (int32_t)i));
+    }
+}
+
 static void update_clock(void)
 {
     time_t now = time(NULL);
@@ -473,6 +485,8 @@ static void build_card(void)
                  i == (int)card ? UI_COLOR_TEXT : lv_color_hex(0x5d6875));
         }
     }
+    pass_touches(card_box);
+    pass_touches(card_tabs);
 }
 
 static void next_card(void)
@@ -568,6 +582,7 @@ void idle_rebuild(void)
     } else {
         build_day();
     }
+    pass_touches(content);
     update_clock();
 }
 
