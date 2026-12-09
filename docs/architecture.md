@@ -194,7 +194,7 @@ Setup happens on the panel's own touchscreen, so devices do not need a permanent
 
 ### Bootstrap config
 
-- Wi-Fi network and password (ESP32 only; the Pi uses the OS network setup).
+- Wi-Fi network and password (the Pi uses the OS network setup; an ESP32 panel gets them, and the broker's, from its ESPHome configuration).
 - Broker address and port, discoverable by mDNS on most home networks.
 - Broker username and password.
 
@@ -369,7 +369,7 @@ ESPHome's OTA only updates firmware built with ESPHome, so using it means making
 | ESPHome as the ESP32 platform layer, with the shared core packaged as an ESPHome external component | OTA, Wi-Fi provisioning and Home Assistant update entities come for free | ESPHome owns the build; the core must fit its component model; data still flows over MQTT, not the native API |
 | Plain ESP-IDF firmware | Full control; same CMake build as the Pi | OTA must be built with ESP-IDF's own OTA support, driven by the same `fw_target` as the Pi |
 
-Decided: plain ESP-IDF, in `device/platform/esp32/`. Updates over the air are not built yet.
+Decided: ESPHome as the platform layer, in `device/platform/esp32/`. A panel is one YAML file in the ESPHome dashboard, which fetches the component from this repository when it builds and installs it over the air. ESPHome supplies Wi-Fi, the clock and updates; the display and touch drivers and the MQTT client are the panel's own, on ESP-IDF, which ESPHome builds on. The panel does not use ESPHome's LVGL or its native API for data.
 
 ## Decisions and open questions
 
@@ -395,6 +395,6 @@ Entities can be chosen in Home Assistant instead of being discovered, at two lev
 - [x] Is there already an MQTT broker running alongside Home Assistant?
 - [x] Which ESP32 board and screen size to buy? The first is a Guition JC3248W535: ESP32-S3, 3.5 inch, 320 x 480 portrait.
 - [ ] Decided: the first firmware ships English and Dutch.
-- [x] ESP32 updates: ESPHome as the platform layer, or plain ESP-IDF? Plain ESP-IDF, with the same CMake-based build as the Pi; updates over the air are still to be built on ESP-IDF's own support.
+- [x] ESP32 updates: ESPHome as the platform layer, or plain ESP-IDF? ESPHome, for updates over the air and one place to manage devices; data still flows over MQTT.
 - [ ] What is the payload schema for each page? This is the next piece of design, since both halves build against it.
 
