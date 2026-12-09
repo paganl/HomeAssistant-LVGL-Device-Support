@@ -292,6 +292,8 @@ To add lights to a panel:
 
 A light can carry the labels of several panels. A panel with no labelled lights shows none.
 
+A light group made as a helper is a light like any other: give the group the label to show it as one light. The group's members show too if they carry the label, even when the group hides them from Home Assistant's dashboards. The older `group.` entities are not lights and are not shown.
+
 ![Lights page](docs/images/lights-en.png)
 
 - **Rooms:** each Home Assistant area with labelled lights (up to eight rooms, twelve lights and four scenes each). The panel's own area comes first.
