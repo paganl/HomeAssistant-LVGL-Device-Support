@@ -357,6 +357,9 @@ static void build_grid(int width, int height)
     lv_obj_t *picker = ui_button(root, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44,
                                  UI_COLOR_CARD, open_view, VIEW_ROOMS);
     lv_obj_set_style_pad_hor(picker, 18, 0);
+    if (width < 480) {
+        lv_obj_set_style_max_width(picker, width - 2 * margin - 110, 0);
+    }
     lv_obj_set_pos(picker, margin, 8);
     lv_obj_update_layout(picker);
     int x = margin + lv_obj_get_width(picker) + 10;
@@ -375,6 +378,10 @@ static void build_grid(int width, int height)
     if (room->cover_count > 0) {
         /* Every cover in the room, open or closed. */
         for (int open = 0; open < 2; open++) {
+            if (limit - 48 < x) {
+                /* No room beside the room's name, on a small screen. */
+                break;
+            }
             lv_obj_t *all = ui_button(root, open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN,
                                       &lv_font_montserrat_16, 48, 44, UI_COLOR_CARD,
                                       covers_all_clicked, open);
@@ -397,17 +404,27 @@ static void build_grid(int width, int height)
         x += lv_obj_get_width(chip) + 10;
     }
 
-    int tile_w = (width - 2 * margin - (COLUMNS - 1) * gap) / COLUMNS;
+    /* A narrow screen, such as a 320 x 480 ESP32 panel, has two lights to a
+     * row, and each cover in a row of its own so that its buttons stay wide
+     * enough to press. */
+    const bool small = width < 480;
+    const int columns = small ? 2 : COLUMNS;
+    int tile_w = (width - 2 * margin - (columns - 1) * gap) / columns;
     int rows = (MAX_LIGHTS + COLUMNS - 1) / COLUMNS;
-    int tile_h = (height - 64 - (rows - 1) * gap) / rows;
+    int tile_h = small ? 88 : (height - 64 - (rows - 1) * gap) / rows;
+    int light_rows = (room->light_count + columns - 1) / columns;
     /* Lights first, then covers. More than fit can be scrolled to. */
     lv_obj_t *area = ui_box(root, 0, 64, width, height - 64);
     lv_obj_set_scrollable(area, true);
     lv_obj_set_scroll_dir(area, LV_DIR_VER);
     for (int i = 0; i < room->light_count + room->cover_count; i++) {
-        int x = margin + (i % COLUMNS) * (tile_w + gap), y = (i / COLUMNS) * (tile_h + gap);
+        int x = margin + (i % columns) * (tile_w + gap), y = (i / columns) * (tile_h + gap);
         if (i < room->light_count) {
             build_tile(area, &room->lights[i], i, x, y, tile_w, tile_h);
+        } else if (small) {
+            int cover = i - room->light_count;
+            build_cover_tile(area, &room->covers[cover], cover, margin,
+                             (light_rows + cover) * (tile_h + gap), width - 2 * margin, tile_h);
         } else {
             int cover = i - room->light_count;
             build_cover_tile(area, &room->covers[cover], cover, x, y, tile_w, tile_h);
@@ -570,10 +587,15 @@ static void build_detail(int width, int height)
     lv_obj_set_style_radius(preview, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_opa(preview, LV_OPA_COVER, 0);
     update_preview();
-    lv_obj_t *name = ui_label(root, light->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
-    lv_obj_set_width(name, width - 260);
+    const bool small = width < 480;
+    lv_obj_t *name = ui_label(root, light->name,
+                              small ? &lv_font_montserrat_16 : &lv_font_montserrat_20, UI_COLOR_TEXT);
+    lv_obj_set_width(name, small ? width - 240 : width - 260);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_pos(name, 128, 20);
+    if (small) {
+        lv_obj_set_height(name, lv_font_get_line_height(&lv_font_montserrat_16));
+    }
+    lv_obj_set_pos(name, 128, small ? 22 : 20);
 
     lv_obj_t *power = lv_switch_create(root);
     lv_obj_set_size(power, 76, 40);
@@ -642,15 +664,28 @@ static void build_cover(int width, int height)
                  LV_ALIGN_TOP_LEFT, 16, 8);
     char text[24];
     cover_status(cover, text, sizeof(text));
+    const bool small = width < 480;
     lv_obj_t *name = ui_label(root, cover->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
-    lv_obj_set_width(name, width - 440);
-    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_pos(name, 80, 20);
-    lv_obj_align(ui_label(root, text, &lv_font_montserrat_16, UI_COLOR_MUTED), LV_ALIGN_TOP_RIGHT,
-                 -264, 22);
-    cover_buttons(root, cover, detail, width - 240, 8, 224, 48, UI_COLOR_CARD);
-
     int y = 96;
+    if (small) {
+        /* The name and what the cover is doing beside the back button, and
+         * the buttons across the screen under them. */
+        lv_obj_set_width(name, width - 96);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(name, lv_font_get_line_height(&lv_font_montserrat_20));
+        lv_obj_set_pos(name, 80, 8);
+        lv_obj_set_pos(ui_label(root, text, &lv_font_montserrat_14, UI_COLOR_MUTED), 80, 36);
+        cover_buttons(root, cover, detail, 16, 68, width - 32, 48, UI_COLOR_CARD);
+        y = 136;
+    } else {
+        lv_obj_set_width(name, width - 440);
+        lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_pos(name, 80, 20);
+        lv_obj_align(ui_label(root, text, &lv_font_montserrat_16, UI_COLOR_MUTED),
+                     LV_ALIGN_TOP_RIGHT, -264, 22);
+        cover_buttons(root, cover, detail, width - 240, 8, 224, 48, UI_COLOR_CARD);
+    }
+
     if (cover->can_position) {
         slider_row(tr(STR_COVER_POSITION), y, width, 0, 0, 100,
                    cover->position < 0 ? 0 : cover->position, NULL, cover_slider_released);
