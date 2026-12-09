@@ -44,7 +44,9 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(LvglPanel),
-            cv.Optional(CONF_BOARD, default="jc3248w535"): cv.one_of(*BOARDS, lower=True),
+            cv.Optional(CONF_BOARD, default="jc3248w535"): cv.one_of(
+                *BOARDS, lower=True
+            ),
             cv.Required(CONF_BROKER): cv.string_strict,
             cv.Optional(CONF_PORT, default=1883): cv.port,
             cv.Optional(CONF_USERNAME, default=""): cv.string,
