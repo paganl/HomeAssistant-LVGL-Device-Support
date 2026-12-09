@@ -1,36 +1,42 @@
 /* The panel on an ESP32: the shared core on a Guition JC3248W535.
  *
- * This file only joins the pieces. The display, touch and network each have
- * their own file, and everything the panel shows comes from the core.
+ * This file only joins the pieces. The display, touch and MQTT each have
+ * their own file, and everything the panel shows comes from the core. All of
+ * it runs in one task, because LVGL may only be used from one.
  */
 #include <stdio.h>
 
+#include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "nvs_flash.h"
 
 #include "board.h"
 #include "panel.h"
+#include "panel_app.h"
 #include "ui.h"
 
 #define FIRMWARE_VERSION "0.1.0"
+#define UI_STACK_BYTES 32768
 
 static uint32_t tick(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
-void app_main(void)
+/* Messages from the hub are parsed with cJSON, and some are large: keep them
+ * out of the scarce internal RAM. */
+static void *json_malloc(size_t size)
 {
-    esp_err_t nvs = nvs_flash_init();
-    if (nvs == ESP_ERR_NVS_NO_FREE_PAGES || nvs == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        nvs = nvs_flash_init();
-    }
-    ESP_ERROR_CHECK(nvs);
+    return heap_caps_malloc_prefer(size, 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT, MALLOC_CAP_DEFAULT);
+}
+
+static void ui_task(void *argument)
+{
+    const panel_app_config_t *config = argument;
 
     /* The panel's ID never changes: it comes from the chip's own address. */
     static char id[24];
@@ -39,14 +45,17 @@ void app_main(void)
     snprintf(id, sizeof(id), "esp32-%02x%02x%02x", mac[3], mac[4], mac[5]);
 
     static panel_info_t info = {
-        .panel_id = id,
-        .base_topic = CONFIG_PANEL_BASE_TOPIC,
         .hardware = BOARD_NAME,
         .firmware = FIRMWARE_VERSION,
         .width = BOARD_WIDTH,
         .height = BOARD_HEIGHT,
     };
+    info.panel_id = id;
+    info.base_topic = config->base_topic;
     static const panel_transport_t transport = {net_publish, net_subscribe};
+
+    cJSON_Hooks hooks = {json_malloc, heap_caps_free};
+    cJSON_InitHooks(&hooks);
 
     lv_init();
     lv_tick_set_cb(tick);
@@ -55,14 +64,8 @@ void app_main(void)
 
     panel_init(&info, &transport);
     panel_set_backlight_handler(display_set_backlight);
-    ui_set_idle_timeout(CONFIG_PANEL_IDLE_SECONDS);
-
-    if (CONFIG_PANEL_WIFI_SSID[0] == '\0') {
-        ESP_LOGE("panel", "no Wi-Fi network set: copy sdkconfig.secrets.example to sdkconfig.secrets");
-        ui_show_message("No Wi-Fi set.\nSee sdkconfig.secrets.example");
-    } else {
-        net_start(id);
-    }
+    ui_set_idle_timeout(config->idle_seconds);
+    net_start(id, config->mqtt_uri, config->mqtt_user, config->mqtt_password);
 
     for (;;) {
         net_poll();
@@ -74,4 +77,14 @@ void app_main(void)
         }
         vTaskDelay(pdMS_TO_TICKS(wait_ms));
     }
+}
+
+void panel_app_start(const panel_app_config_t *config)
+{
+    xTaskCreate(ui_task, "panel_ui", UI_STACK_BYTES, (void *)config, 2, NULL);
+}
+
+void panel_app_network_up(void)
+{
+    net_network_up();
 }

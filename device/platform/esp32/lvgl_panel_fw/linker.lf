@@ -2,11 +2,12 @@
 # album-art buffer alone is half a megabyte), far more than the ESP32's
 # internal RAM. Put the core's zero-initialised data in PSRAM, and leave the
 # platform's own files where they are.
-[mapping:panel]
-archive: libmain.a
+[mapping:lvgl_panel_fw]
+archive: liblvgl_panel_fw.a
 entries:
     * (extram_bss)
-    main (default)
+    panel_app (default)
     display (default)
     touch (default)
     net (default)
+    lv_mem_psram (default)

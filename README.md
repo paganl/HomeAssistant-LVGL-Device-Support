@@ -46,7 +46,7 @@ In daily use on one Raspberry Pi with the official 7-inch touchscreen. Still you
 | Device app: all pages, idle screen, notifications, English and Dutch | Working |
 | Device app: desktop simulator | Runs on macOS and Linux |
 | Device app: Raspberry Pi (full screen at boot, touch, backlight, rotation) | Running on a Pi with the official 7-inch touchscreen at 800 x 480; other screens untried |
-| Device app: ESP32 platform layer | Written for the Guition JC3248W535 (320 x 480), not yet run on the board; the pages are not yet laid out for a screen that small |
+| Device app: ESP32 platform layer | An ESPHome component for the Guition JC3248W535 (320 x 480), not yet run on the board; the pages are not yet laid out for a screen that small |
 | Device app: updates over the air | Not started; a Pi is updated with `git pull` and the install script |
 
 ## Prerequisites

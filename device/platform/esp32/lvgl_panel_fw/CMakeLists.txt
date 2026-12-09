@@ -1,4 +1,6 @@
-# The ESP32 platform layer plus the shared core, as one component.
+# The panel firmware as an ESP-IDF component: the shared core, the board's
+# display and touch drivers, MQTT, and the task that runs the UI. ESPHome
+# builds it into the firmware (see ../components/lvgl_panel).
 set(CORE "${CMAKE_CURRENT_LIST_DIR}/../../../core")
 set(CORE_SRCS
   ${CORE}/panel.c
@@ -22,9 +24,15 @@ set(CORE_SRCS
   ${CORE}/demo.c)
 
 idf_component_register(
-  SRCS main.c display.c touch.c net.c ${CORE_SRCS}
+  SRCS panel_app.c display.c touch.c net.c lv_mem_psram.c ${CORE_SRCS}
   INCLUDE_DIRS . ${CORE}
+  PRIV_REQUIRES esp_lcd esp_driver_spi esp_driver_i2c esp_driver_ledc esp_driver_gpio
+                esp_timer esp_event esp_hw_support heap mqtt json
   LDFRAGMENTS linker.lf)
+
+# LVGL calls the allocator in lv_mem_psram.c, but nothing in this component
+# does, so the linker must be told to keep it.
+target_link_libraries(${COMPONENT_LIB} INTERFACE "-u lv_malloc_core")
 
 # The core is written for desktop compilers too. Warnings in it that are
 # specific to this toolchain (integer widths in format strings, for one)
