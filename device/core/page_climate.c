@@ -449,12 +449,20 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
 
     /* The ring fills up to the target; a dot marks the temperature now. */
     int size = h - 96 > w - 150 ? w - 150 : h - 96;
+    int dial_y = 62;
     if (small) {
-        /* Narrower than the card by enough to clear the buttons in its
-         * bottom corners. */
-        size = h - 136 > w - 112 ? w - 112 : h - 136;
+        /* As large as the card allows: nearly its width, but with the ends of
+         * the ring (which reach 0.854 of the way down the circle) clear of
+         * the buttons in the bottom corners. Then in the middle of the room
+         * between the name and the buttons, which is a lot when this is the
+         * only zone. */
+        const int top = 58, buttons = h - 98;
+        int by_height = (buttons - top - 9) * 1000 / 854;
+        size = by_height > w - 32 ? w - 32 : by_height;
+        int reach = size * 854 / 1000 + 9;
+        dial_y = top + (buttons - top - reach) / 2;
     }
-    int dial_x = (w - size) / 2, dial_y = small ? 58 : 62;
+    int dial_x = (w - size) / 2;
     int value = isnan(zone->target) ? 0 : (int)lround(fraction(zone, zone->target) * 1000);
     lv_obj_t *track = ring(box, dial_x, dial_y, size, RING, UI_COLOR_BG, LV_OPA_COVER, 1000);
     LV_UNUSED(track);
@@ -492,7 +500,12 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
     format_temp(text, sizeof(text), zone->current);
     lv_obj_t *now = label(box, text, &lv_font_montserrat_48, UI_COLOR_TEXT);
     lv_obj_update_layout(now);
-    lv_obj_set_pos(now, cx - lv_obj_get_width(now) / 2, cy - 52);
+    /* With the humidity under it, the temperature stands above the centre.
+     * On a small screen, where the ring is all there is to look at, a
+     * temperature by itself goes in the middle. */
+    bool alone = small && isnan(zone->humidity);
+    lv_obj_set_pos(now, cx - lv_obj_get_width(now) / 2,
+                   alone ? cy - lv_obj_get_height(now) / 2 : cy - 52);
     if (!isnan(zone->humidity)) {
         snprintf(text, sizeof(text), LV_SYMBOL_TINT "  %.0f%%", zone->humidity);
         lv_obj_t *humidity = label(box, text, &lv_font_montserrat_16, UI_COLOR_COOL);
