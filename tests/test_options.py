@@ -462,6 +462,7 @@ async def test_car_without_actions(hass: HomeAssistant, mqtt_mock) -> None:
 async def test_energy_settings(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
     """Sensors chosen for energy are used instead of the Energy dashboard."""
     hass.states.async_set("sensor.grid_w", "420", {"unit_of_measurement": "W"})
+    hass.states.async_set("sensor.returned_w", "0.1", {"unit_of_measurement": "kW"})
     seen: list[list[str]] = []
 
     async def change(hass: HomeAssistant, statistic_ids: list[str]) -> float:
@@ -477,7 +478,12 @@ async def test_energy_settings(hass: HomeAssistant, mqtt_mock, config_entry) -> 
         assert result["step_id"] == "energy"
         result = await hass.config_entries.options.async_configure(
             result["flow_id"],
-            {"grid_import": "sensor.grid_kwh", "grid_power": "sensor.grid_w"},
+            {
+                # A meter with two tariffs, and returned power reported apart.
+                "grid_import": ["sensor.tariff_1", "sensor.tariff_2"],
+                "grid_power": ["sensor.grid_w"],
+                "grid_power_export": ["sensor.returned_w"],
+            },
         )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         await hass.async_block_till_done()
@@ -488,11 +494,11 @@ async def test_energy_settings(hass: HomeAssistant, mqtt_mock, config_entry) -> 
         await _tick(hass)
 
     dashboard.assert_not_called()
-    assert ["sensor.grid_kwh"] in seen
+    assert ["sensor.tariff_1", "sensor.tariff_2"] in seen
     today = _published(mqtt_mock, "lvgl/shared/energy/today")[-1]
     assert today["import_kwh"] == 3.0
     assert today["has_solar"] is False
-    assert _published(mqtt_mock, "lvgl/shared/energy/live")[-1]["grid_w"] == 420
+    assert _published(mqtt_mock, "lvgl/shared/energy/live")[-1]["grid_w"] == 320
 
 
 async def test_winder(hass: HomeAssistant, mqtt_mock, config_entry) -> None:

@@ -401,7 +401,9 @@ The energy page is laid out like Home Assistant's energy distribution card, thre
 - **Lines:** a line that is carrying power now is drawn in its source's colour, with a dot travelling along it. Without live power, the lines used at any point today are marked.
 - **Home ring:** the ring round the home is divided by where today's energy came from: the sun, the grid and the battery.
 - **Gas and water:** today's use, in smaller circles joined to the home when the Energy dashboard has a gas or water source, and listed under "Today". Gas metered as energy is shown in kWh; gas metered as volume in m³ (ft³ on a US-customary system); water in litres (gallons). The panel writes m³ as "m3". With several gas meters, those in a different kind of unit from the first are left out, as energy and volume cannot be added.
-- **Using your own sensors:** filling any field under **Configure > Energy** replaces the Energy dashboard for every source, so gas and water must then be chosen there too.
+- **Using your own sensors:** filling any field under **Configure > Energy** replaces the Energy dashboard for every source, so gas and water must then be chosen there too. Each field takes several sensors, which are added up.
+- **A meter with two tariffs** (a Dutch smart meter, for example): the Energy dashboard handles it when both tariffs are added there as grid consumption, and both return tariffs as return to grid. With your own sensors, choose both tariff totals for grid import and both for grid export. Use the meter's running totals, not daily utility meters.
+- **Power used and returned as two sensors:** choose the power used as grid power and the power returned as "Grid power returned"; the panel shows the difference.
 - **Not shown:** individual devices.
 
 ## Weather and idle screen

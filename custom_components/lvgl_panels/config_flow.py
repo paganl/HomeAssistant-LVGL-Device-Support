@@ -199,19 +199,34 @@ class LvglPanelsOptionsFlow(OptionsFlow):
         if user_input is not None:
             return self._save(CONF_ENERGY, {k: v for k, v in user_input.items() if v})
         schema: dict[Any, Any] = {
-            vol.Optional(role): _entities("sensor", device_class="energy")
+            vol.Optional(role): _entities(
+                "sensor", multiple=True, device_class="energy"
+            )
             for role in ENERGY_ROLES
         }
         schema.update(
             {
-                vol.Optional(role): _entities("sensor", device_class="power")
+                vol.Optional(role): _entities(
+                    "sensor", multiple=True, device_class="power"
+                )
                 for role in ENERGY_POWER_ROLES
             }
         )
         schema.update(
-            {vol.Optional(role): _entities("sensor") for role in ENERGY_METER_ROLES}
+            {
+                vol.Optional(role): _entities("sensor", multiple=True)
+                for role in ENERGY_METER_ROLES
+            }
         )
-        return self._roles_form("energy", CONF_ENERGY, schema)
+        # Settings saved before roles took several sensors hold one entity ID.
+        saved = {
+            role: [value] if isinstance(value, str) else value
+            for role, value in self.config_entry.options.get(CONF_ENERGY, {}).items()
+        }
+        return self.async_show_form(
+            step_id="energy",
+            data_schema=self.add_suggested_values_to_schema(vol.Schema(schema), saved),
+        )
 
     async def async_step_car(
         self, user_input: dict[str, Any] | None = None
