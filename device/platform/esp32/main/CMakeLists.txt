@@ -23,7 +23,8 @@ set(CORE_SRCS
 
 idf_component_register(
   SRCS main.c display.c touch.c net.c ${CORE_SRCS}
-  INCLUDE_DIRS . ${CORE})
+  INCLUDE_DIRS . ${CORE}
+  LDFRAGMENTS linker.lf)
 
 # The core is written for desktop compilers too. Warnings in it that are
 # specific to this toolchain (integer widths in format strings, for one)
