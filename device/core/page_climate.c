@@ -500,7 +500,12 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
     format_temp(text, sizeof(text), zone->current);
     lv_obj_t *now = label(box, text, &lv_font_montserrat_48, UI_COLOR_TEXT);
     lv_obj_update_layout(now);
-    lv_obj_set_pos(now, cx - lv_obj_get_width(now) / 2, cy - 52);
+    /* With the humidity under it, the temperature stands above the centre.
+     * On a small screen, where the ring is all there is to look at, a
+     * temperature by itself goes in the middle. */
+    bool alone = small && isnan(zone->humidity);
+    lv_obj_set_pos(now, cx - lv_obj_get_width(now) / 2,
+                   alone ? cy - lv_obj_get_height(now) / 2 : cy - 52);
     if (!isnan(zone->humidity)) {
         snprintf(text, sizeof(text), LV_SYMBOL_TINT "  %.0f%%", zone->humidity);
         lv_obj_t *humidity = label(box, text, &lv_font_montserrat_16, UI_COLOR_COOL);
