@@ -1,0 +1,67 @@
+# An LVGL panel on a Guition JC3248W535 (ESP32-S3, 320 x 480 touchscreen).
+#
+# Copy this file to your ESPHome folder and install it from the ESPHome
+# dashboard. The panel's code comes straight from GitHub at build time; to
+# update a panel after a new release, press Install again.
+#
+# Needs these in your ESPHome secrets: wifi_ssid, wifi_password,
+# ota_password, api_key, mqtt_username, mqtt_password.
+
+substitutions:
+  name: panel-esp32
+  friendly_name: Panel ESP32
+  # A branch, a tag or a commit. A tag keeps the panel on one release.
+  panel_version: main
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+external_components:
+  - source:
+      type: git
+      url: https://github.com/paganl/HomeAssistant-LVGL-Device-Support
+      ref: ${panel_version}
+      path: device/platform/esp32/components
+    components: [lvgl_panel]
+    refresh: 0s
+
+lvgl_panel:
+  broker: homeassistant.local
+  username: !secret mqtt_username
+  password: !secret mqtt_password
+
+logger:
+
+# Only for logs over Wi-Fi in the ESPHome dashboard. The panel's data does not
+# go through this: it talks to the hub over MQTT.
+api:
+  encryption:
+    key: !secret api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap: {}
+
+captive_portal:
+
+# The clock on the idle screen.
+time:
+  - platform: sntp

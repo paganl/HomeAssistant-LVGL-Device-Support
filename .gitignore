@@ -10,9 +10,7 @@ build/
 build-*/
 *.bmp
 
-# ESP-IDF build of the ESP32 panel
-device/platform/esp32/sdkconfig
-device/platform/esp32/sdkconfig.old
-device/platform/esp32/sdkconfig.secrets
-device/platform/esp32/managed_components/
-device/platform/esp32/dependencies.lock
+# ESPHome build of the ESP32 panel
+.esphome/
+secrets.yaml
+device/platform/esp32/ci.yaml
