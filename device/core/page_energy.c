@@ -80,6 +80,9 @@ static struct {
 } live;
 
 static lv_obj_t *root;
+/* The size of the circles: smaller on a narrow screen, so that three fit
+ * across it. */
+static int node_radius = NODE_RADIUS, meter_radius = METER_RADIUS;
 static lv_timer_t *flow_timer;
 static lv_point_precise_t line_points[FLOW_COUNT][PATH_POINTS];
 static int line_count[FLOW_COUNT];
@@ -163,7 +166,7 @@ static void format_power(char *dest, size_t size, double watts)
 
 static int radius(node_t node)
 {
-    return node == NODE_GAS || node == NODE_WATER ? METER_RADIUS : NODE_RADIUS;
+    return node == NODE_GAS || node == NODE_WATER ? meter_radius : node_radius;
 }
 
 /* A circle with its icon, today's figure, and the power now in larger type. */
@@ -178,14 +181,16 @@ static void build_node(node_t node, const char *icon, const char *figure, const 
     lv_obj_set_style_bg_color(circle, UI_COLOR_BG, 0);
     lv_obj_set_style_bg_opa(circle, LV_OPA_COVER, 0);
 
-    bool small = r == METER_RADIUS;
+    bool small = r == meter_radius;
+    /* In the smaller circles of a narrow screen the lines stand closer. */
+    const int tight = node_radius < NODE_RADIUS ? 4 : 0;
     lv_obj_align(ui_label(circle, icon, small ? &font_icons_20 : &font_icons_32, node_color(node)),
-                 LV_ALIGN_TOP_MID, 0, small ? 12 : power != NULL ? 8 : 16);
+                 LV_ALIGN_TOP_MID, 0, small ? 12 : power != NULL ? 8 - tight : 16);
     if (power != NULL) {
         lv_obj_align(ui_label(circle, figure, &lv_font_montserrat_14, lv_color_hex(0xb8c7d9)),
-                     LV_ALIGN_CENTER, 0, 6);
+                     LV_ALIGN_CENTER, 0, 6 - tight);
         lv_obj_align(ui_label(circle, power, &lv_font_montserrat_16, UI_COLOR_TEXT), LV_ALIGN_CENTER,
-                     0, 26);
+                     0, 26 - tight - tight / 2);
     } else {
         lv_obj_align(ui_label(circle, figure, small ? &lv_font_montserrat_14 : &lv_font_montserrat_16,
                               UI_COLOR_TEXT),
@@ -205,7 +210,7 @@ static void build_home_ring(void)
         return;
     }
     lv_point_t centre = centres[NODE_HOME];
-    int size = 2 * NODE_RADIUS + 10;
+    int size = 2 * node_radius + 10;
     double from = 270; /* start at the top */
     for (int i = 0; i < 3; i++) {
         double sweep = 360 * shares[i] / total;
@@ -414,18 +419,25 @@ static void rebuild(void)
         lv_obj_center(hint);
         return;
     }
-    int summary_width = width * 28 / 100;
-    int diagram = width - summary_width - 48;
+    /* A narrow screen, such as a 320 x 480 ESP32 panel, gives the whole page
+     * to the diagram: its circles already carry today's figures and the
+     * power now, which is all the summary beside it would repeat. */
+    const bool small = width < 480;
+    int summary_width = small ? 0 : width * 28 / 100;
+    int diagram = small ? width - 32 : width - summary_width - 48;
+    const int edge = small ? 2 : 8;
+    node_radius = small ? 46 : NODE_RADIUS;
+    meter_radius = small ? 36 : METER_RADIUS;
     /* Three columns and three rows, as on Home Assistant's card. */
-    int left = 16 + NODE_RADIUS + 8, right = 16 + diagram - NODE_RADIUS - 8;
+    int left = 16 + node_radius + edge, right = 16 + diagram - node_radius - edge;
     int centre = (left + right) / 2;
-    int top = 8 + NODE_RADIUS + 2, bottom = height - NODE_RADIUS - 2, middle = (top + bottom) / 2;
+    int top = 8 + node_radius + 2, bottom = height - node_radius - 2, middle = (top + bottom) / 2;
     centres[NODE_SOLAR] = (lv_point_t){centre, top};
     centres[NODE_GRID] = (lv_point_t){left, middle};
     centres[NODE_HOME] = (lv_point_t){right, middle};
     centres[NODE_BATTERY] = (lv_point_t){centre, bottom};
-    centres[NODE_GAS] = (lv_point_t){right, 8 + METER_RADIUS + 2};
-    centres[NODE_WATER] = (lv_point_t){right, height - METER_RADIUS - 2};
+    centres[NODE_GAS] = (lv_point_t){right, 8 + meter_radius + 2};
+    centres[NODE_WATER] = (lv_point_t){right, height - meter_radius - 2};
 
     for (int i = 0; i < FLOW_COUNT; i++) {
         build_flow((flow_t)i);
@@ -478,7 +490,9 @@ static void rebuild(void)
         format_meter(figure, sizeof(figure), &water);
         build_node(NODE_WATER, ICON_WATER, figure, NULL);
     }
-    build_summary(width - summary_width - 16, summary_width, height);
+    if (!small) {
+        build_summary(width - summary_width - 16, summary_width, height);
+    }
     place_dots();
 }
 
