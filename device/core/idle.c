@@ -92,8 +92,11 @@ static void build_rain(int x, int bottom)
         return;
     }
     const int slot = 62, top = bottom - (BAR_HEIGHT + 68);
-    lv_obj_set_pos(text(content, tr(STR_RAIN_NEXT_HOURS), &lv_font_montserrat_14, COLOR_DIM), x,
-                   top - 24);
+    /* A forecast without a chance of rain shows the amount instead. */
+    bool amounts = isnan(weather->rain[0].probability);
+    lv_obj_set_pos(text(content, tr(amounts ? STR_RAIN_AMOUNT : STR_RAIN_NEXT_HOURS),
+                        &lv_font_montserrat_14, COLOR_DIM),
+                   x, top - 24);
     for (int i = 0; i < weather->rain_count; i++) {
         const weather_hour_t *hour = &weather->rain[i];
         int centre = x + i * slot + slot / 2;
@@ -131,7 +134,8 @@ static void build_rain(int x, int bottom)
         time_t at = (time_t)hour->at;
         struct tm local;
         localtime_r(&at, &local);
-        strftime(value, sizeof(value), "%H:00", &local);
+        /* Bars may stand for hours or for half hours. */
+        strftime(value, sizeof(value), "%H:%M", &local);
         centre_at(text(content, value, &lv_font_montserrat_14, COLOR_DIM), centre,
                   top + BAR_HEIGHT + 52);
     }

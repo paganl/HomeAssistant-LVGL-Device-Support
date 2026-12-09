@@ -40,6 +40,7 @@ from .const import (
     CONF_LIGHT_AREAS,
     CONF_PANELS,
     CONF_PLAYERS,
+    CONF_RAIN_ENTITY,
     CONF_WEATHER_ENTITY,
     CONF_WINDER,
     CONTRACT_VERSION,
@@ -136,6 +137,7 @@ class PanelHub:
         self.settings_snapshot: Any = None
         # Shared: the weather entity every panel shows, and its listener.
         self._weather_entity: str | None = None
+        self._rain_entity: str | None = None
         self._weather_tracker: CALLBACK_TYPE | None = None
         # Coalescing and change detection, keyed by job name and by topic.
         self._pending: dict[str, CALLBACK_TYPE] = {}
@@ -425,10 +427,16 @@ class PanelHub:
         entity_id = weather.resolve(
             self.hass, self.entry.options.get(CONF_WEATHER_ENTITY)
         )
-        if entity_id != self._weather_entity or self._weather_tracker is None:
+        rain_entity = self.entry.options.get(CONF_RAIN_ENTITY)
+        if (
+            entity_id != self._weather_entity
+            or rain_entity != self._rain_entity
+            or self._weather_tracker is None
+        ):
             if self._weather_tracker is not None:
                 self._weather_tracker()
             self._weather_entity = entity_id
+            self._rain_entity = rain_entity
 
             @callback
             def weather_changed(event: Event[Any]) -> None:
@@ -441,7 +449,9 @@ class PanelHub:
                             lambda pid=panel_id: self._publish_display(pid),
                         )
 
-            tracked = [weather.SUN_ENTITY] + ([entity_id] if entity_id else [])
+            tracked = [weather.SUN_ENTITY] + [
+                tracked_id for tracked_id in (entity_id, rain_entity) if tracked_id
+            ]
             self._weather_tracker = async_track_state_change_event(
                 self.hass, tracked, weather_changed
             )
@@ -937,7 +947,9 @@ class PanelHub:
             return
         await self._publish_if_changed(
             self.topics.shared_weather,
-            await weather.async_build(self.hass, self._weather_entity),
+            await weather.async_build(
+                self.hass, self._weather_entity, self._rain_entity
+            ),
         )
 
     # ---- Registry and storage -------------------------------------------

@@ -45,6 +45,7 @@ typedef enum {
     STR_GROUP_OUT,
     STR_GROUP_NONE,
     STR_RAIN_NEXT_HOURS,
+    STR_RAIN_AMOUNT,
     STR_WEATHER,
     STR_ALL_OFF,
     STR_CHOOSE_ROOM,

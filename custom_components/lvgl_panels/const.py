@@ -50,6 +50,9 @@ MUSIC_LIBRARY_REFRESH_MINUTES: Final = 30
 MUSIC_ASSISTANT_DOMAIN: Final = "music_assistant"
 
 WEATHER_RAIN_HOURS: Final = 4
+# A rain sensor in Buienradar's format gives a value every five minutes;
+# this many are taken together as one bar.
+WEATHER_RAIN_STEPS: Final = 6
 
 PAGE_LIGHTS: Final = "lights"
 MAX_LIGHT_ROOMS: Final = 8
@@ -65,6 +68,7 @@ ENERGY_TODAY_MINUTES: Final = 5
 # per panel ID. Anything left empty falls back to automatic discovery from
 # areas and the panel label.
 CONF_WEATHER_ENTITY: Final = "weather_entity"
+CONF_RAIN_ENTITY: Final = "rain_entity"
 CONF_WINDER: Final = "winder"
 CONF_PANELS: Final = "panels"
 CONF_PANEL: Final = "panel"

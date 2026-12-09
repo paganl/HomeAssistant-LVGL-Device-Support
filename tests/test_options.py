@@ -124,6 +124,7 @@ async def test_global_weather_entity(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     assert config_entry.options["weather_entity"] == "weather.chosen"
+    assert config_entry.options["rain_entity"] is None
     await _tick(hass)
     assert _published(mqtt_mock, "lvgl/shared/weather")[-1]["condition"] == "fog"
 
