@@ -88,7 +88,9 @@ def _add_forecasts(hass: HomeAssistant, fail: bool = False) -> list[ServiceCall]
     return calls
 
 
-async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+async def _setup(
+    hass: HomeAssistant, entry: MockConfigEntry, options: dict | None = None
+) -> None:
     entity_reg = er.async_get(hass)
     for name in ("home", "other"):
         entity_reg.async_get_or_create(
@@ -98,6 +100,8 @@ async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
     hass.states.async_set(OTHER, "sunny", ATTRS | {"temperature": 30})
     hass.states.async_set("sun.sun", "above_horizon")
     entry.add_to_hass(hass)
+    if options:
+        hass.config_entries.async_update_entry(entry, options=options)
     assert await hass.config_entries.async_setup(entry.entry_id)
     async_fire_mqtt_message(hass, "lvgl/panel/sim-0001/hello", json.dumps(HELLO))
     await hass.async_block_till_done()
@@ -225,3 +229,54 @@ async def test_unavailable_and_missing(
     await hass.async_block_till_done()
     await _tick(hass)
     assert _published(mqtt_mock)[-1] == {"available": False}
+
+
+RAIN = "sensor.rain"
+
+
+def _rain_text(codes: list[int]) -> str:
+    """Buienradar's rain text: a code and a time for every five minutes."""
+    start = dt_util.now().replace(second=0, microsecond=0)
+    start -= timedelta(minutes=start.minute % 5)
+    return " ".join(
+        f"{code:03d}|{(start + timedelta(minutes=5 * step)).strftime('%H:%M')}"
+        for step, code in enumerate(codes)
+    )
+
+
+async def test_rain_sensor(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
+    """A rain sensor in Buienradar's format takes the place of the hourly forecast."""
+    calls = _add_forecasts(hass)
+    codes = [0, 0, 77, 0, 0, 0] + [0] * 6 + [109, 0, 0, 0, 0, 0] + [0] * 5 + [141]
+    hass.states.async_set(RAIN, "ok", {"data": _rain_text(codes)})
+    await _setup(hass, config_entry, {"rain_entity": RAIN})
+
+    rain = _published(mqtt_mock)[-1]["rain_next_hours"]
+    assert [period["mm"] for period in rain] == [0.1, 0, 1.0, 10.0]
+    assert all(
+        period["probability"] is None and period["temp"] is None for period in rain
+    )
+    assert [
+        later["at"] - earlier["at"]
+        for earlier, later in zip(rain, rain[1:], strict=False)
+    ] == [
+        1800,
+        1800,
+        1800,
+    ]
+    assert abs(rain[0]["at"] - dt_util.utcnow().timestamp()) < 600
+    assert not [call for call in calls if call.data["type"] == "hourly"]
+
+    # The sensor is watched: new data is published.
+    hass.states.async_set(RAIN, "ok", {"data": _rain_text([141] * 24)})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    rain = _published(mqtt_mock)[-1]["rain_next_hours"]
+    assert [period["mm"] for period in rain] == [10.0] * 4
+
+    # Without usable data the weather entity's hourly forecast is used.
+    hass.states.async_set(RAIN, "ok", {"data": "nonsense 12|ab:cd 000|99:00"})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    rain = _published(mqtt_mock)[-1]["rain_next_hours"]
+    assert [period["probability"] for period in rain] == [10, 40, 80, None]

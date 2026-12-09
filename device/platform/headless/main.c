@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "cJSON.h"
 #include "lvgl.h"
@@ -89,7 +90,7 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0, modes = 0, group = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0, modes = 0, group = 0, amounts = 0;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -107,6 +108,8 @@ int main(int argc, char **argv)
             night = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--hide") == 0) {
             hide = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--rain-amounts") == 0) {
+            amounts = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--music-group") == 0) {
             group = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--cover") == 0) {
@@ -176,6 +179,19 @@ int main(int argc, char **argv)
         panel_inject_shared("winder/state", "{\"available\":false}");
     }
     ui_set_night(night != 0);
+    if (amounts != 0) {
+        /* Rain as amounts for half hours, as a rain sensor gives it. */
+        extern void panel_inject_shared(const char *suffix, const char *payload);
+        char weather[512];
+        long at = (long)time(NULL) / 1800 * 1800;
+        snprintf(weather, sizeof(weather),
+                 "{\"available\":true,\"condition\":\"rainy\",\"is_day\":true,\"temp\":11.5,"
+                 "\"unit\":\"\xC2\xB0\x43\",\"rain_next_hours\":["
+                 "{\"at\":%ld,\"mm\":0.1},{\"at\":%ld,\"mm\":0},"
+                 "{\"at\":%ld,\"mm\":1.2},{\"at\":%ld,\"mm\":3.4}]}",
+                 at, at + 1800, at + 3600, at + 5400);
+        panel_inject_shared("weather", weather);
+    }
     if (group != 0) {
         /* The kitchen plays in step with the living room. */
         extern void panel_inject_shared(const char *suffix, const char *payload);

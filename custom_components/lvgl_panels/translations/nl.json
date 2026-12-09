@@ -57,12 +57,14 @@
       },
       "global": {
         "title": "Weer",
-        "description": "Laat het veld leeg om de hub te laten kiezen.",
+        "description": "Laat een veld leeg om de hub te laten kiezen.",
         "data": {
-          "weather_entity": "Weer"
+          "weather_entity": "Weer",
+          "rain_entity": "Sensor voor regenverwachting"
         },
         "data_description": {
-          "weather_entity": "De weerentiteit in de statusbalk en op het ruststand-scherm. Indien leeg wordt een weerentiteit met het label LVGL panel gebruikt, of anders de eerste."
+          "weather_entity": "De weerentiteit in de statusbalk en op het ruststand-scherm. Indien leeg wordt een weerentiteit met het label LVGL panel gebruikt, of anders de eerste.",
+          "rain_entity": "Optioneel. Een sensor waarvan het attribuut \"data\" de regentekst van Buienradar bevat, zoals die van de integratie Neerslag App. De komende twee uur worden getoond als vier balken van een half uur, in plaats van de uurverwachting van de weerentiteit. Gebruik dit als de weerentiteit geen uurverwachting heeft."
         }
       },
       "winder": {

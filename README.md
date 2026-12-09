@@ -123,7 +123,7 @@ There are two places for settings, and they do different jobs.
 
 | Menu | What you choose | If left empty |
 | --- | --- | --- |
-| **Weather** | The weather entity | A weather entity with the `LVGL panel` label, else the first one |
+| **Weather** | The weather entity, and optionally a rain forecast sensor | A weather entity with the `LVGL panel` label, else the first one. Without a rain sensor, rain comes from the weather entity's hourly forecast |
 | **Energy** | Sensors for grid, solar and battery energy, live power, and gas and water meters | Home Assistant's Energy dashboard is used |
 | **Car** | One entity for each value on the car page, plus start and stop charging | The page asks you to choose them |
 | **Watch winder** | One entity for each value on the watch winder page, plus start and stop | The page asks you to choose them |
@@ -429,8 +429,9 @@ The hub publishes one retained message on `<base>/shared/weather`:
 
 - **Which weather entity:** a weather entity with the `LVGL panel` label is used; without one, the hub takes the first weather entity alphabetically.
 - **Rain bars:** the next four hours come from the entity's hourly forecast, starting with the current hour. Bar height is the chance of rain, with the forecast temperature under each hour. If the forecast has no chance of rain, the height shows the amount instead. If the integration has no hourly forecast, the bars are left out.
+- **Rain from a sensor:** some weather integrations, Buienradar among them, have no hourly forecast, so the bars would be missing. Choose a **rain forecast sensor** under **Configure > Weather** instead: a sensor whose `data` attribute holds Buienradar's rain text (`077|10:05 000|10:10 ...`, one value for every five minutes of the next two hours), such as the one from the Neerslag App integration. The hub turns it into four bars of half an hour each, with the heaviest rain in each half hour in millimetres an hour. This data has no chance of rain, so the bars show the amount (a full bar is 4 mm an hour) under the heading "Rain, mm an hour". If the sensor has no usable data, the hourly forecast is used.
 - **High and low:** from the daily forecast, when the integration has one.
-- **Updates:** when the weather entity changes, at sunrise and sunset, and every 10 minutes.
+- **Updates:** when the weather entity or the rain sensor changes, at sunrise and sunset, and every 10 minutes.
 
 ## Pages with nothing to show
 

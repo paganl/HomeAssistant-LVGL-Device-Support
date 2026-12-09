@@ -39,6 +39,7 @@ from .const import (
     CONF_IDLE_SECONDS,
     CONF_LIGHT_AREAS,
     CONF_PLAYERS,
+    CONF_RAIN_ENTITY,
     CONF_SLEEP_SECONDS,
     CONF_WEATHER_ENTITY,
     CONF_WINDER,
@@ -169,13 +170,24 @@ class LvglPanelsOptionsFlow(OptionsFlow):
     async def async_step_global(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Set the weather entity."""
+        """Set the weather entity and the rain sensor."""
         if user_input is not None:
-            return self._save(CONF_WEATHER_ENTITY, user_input.get(CONF_WEATHER_ENTITY))
+            return self.async_create_entry(
+                data={
+                    **self.config_entry.options,
+                    CONF_WEATHER_ENTITY: user_input.get(CONF_WEATHER_ENTITY),
+                    CONF_RAIN_ENTITY: user_input.get(CONF_RAIN_ENTITY),
+                }
+            )
         return self.async_show_form(
             step_id="global",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema({vol.Optional(CONF_WEATHER_ENTITY): _entities("weather")}),
+                vol.Schema(
+                    {
+                        vol.Optional(CONF_WEATHER_ENTITY): _entities("weather"),
+                        vol.Optional(CONF_RAIN_ENTITY): _entities("sensor"),
+                    }
+                ),
                 self.config_entry.options,
             ),
         )

@@ -57,12 +57,14 @@
       },
       "global": {
         "title": "Weather",
-        "description": "Leave the field empty to let the hub choose.",
+        "description": "Leave a field empty to let the hub choose.",
         "data": {
-          "weather_entity": "Weather"
+          "weather_entity": "Weather",
+          "rain_entity": "Rain forecast sensor"
         },
         "data_description": {
-          "weather_entity": "The weather entity shown in the status bar and on the idle screen. If empty, a weather entity with the LVGL panel label is used, or else the first one."
+          "weather_entity": "The weather entity shown in the status bar and on the idle screen. If empty, a weather entity with the LVGL panel label is used, or else the first one.",
+          "rain_entity": "Optional. A sensor whose \"data\" attribute holds Buienradar's rain text, such as the one from the Neerslag App integration. Its next two hours are shown as four half-hour bars, in place of the weather entity's hourly forecast. Use it when the weather entity has no hourly forecast."
         }
       },
       "winder": {
