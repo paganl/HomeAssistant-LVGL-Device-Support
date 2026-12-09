@@ -84,6 +84,7 @@ LVGL_OPTIONS = {
 
 
 async def to_code(config):
+    """Generate the code that starts the panel, and add what the build needs."""
     var = cg.new_Pvariable(config[CONF_ID])
     await cg.register_component(var, config)
 
