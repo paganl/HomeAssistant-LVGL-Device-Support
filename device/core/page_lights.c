@@ -225,6 +225,49 @@ static void build_tile(lv_obj_t *parent, const light_t *light, int index, int x,
     lv_obj_align(name, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 }
 
+/* A light as a row across a narrow screen: its colour, its name with the
+ * width to itself, and how bright it is at the right. */
+static void build_row(lv_obj_t *parent, const light_t *light, int index, int x, int y, int width,
+                      int height)
+{
+    lv_obj_t *tile = ui_box(parent, x, y, width, height);
+    lv_obj_set_style_radius(tile, 16, 0);
+    lv_obj_set_style_bg_color(tile, light->available && light->on ? COLOR_TILE_ON : UI_COLOR_CARD,
+                              0);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(tile, UI_COLOR_BG, LV_STATE_PRESSED);
+    lv_obj_set_style_pad_hor(tile, 14, 0);
+    lv_obj_set_clickable(tile, true);
+    lv_obj_add_event_cb(tile, tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_add_event_cb(tile, tile_long_pressed, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)index);
+
+    lv_obj_t *dot = ui_box(tile, 0, 0, 28, 28);
+    lv_obj_set_clickable(dot, false);
+    lv_obj_set_style_radius(dot, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_color(dot, light_color(light), 0);
+    lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+    lv_obj_align(dot, LV_ALIGN_LEFT_MID, 0, 0);
+
+    char text[16] = "";
+    if (!light->available) {
+        snprintf(text, sizeof(text), "%s", "--");
+    } else if (light->on && light->can_dim && light->brightness > 0) {
+        snprintf(text, sizeof(text), "%d%%", light->brightness);
+    } else {
+        snprintf(text, sizeof(text), "%s", tr(light->on ? STR_ON : STR_OFF));
+    }
+    lv_obj_t *state = ui_label(tile, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_align(state, LV_ALIGN_RIGHT_MID, 0, 0);
+    lv_obj_update_layout(state);
+
+    lv_obj_t *name = ui_label(tile, light->name, &lv_font_montserrat_16,
+                              light->available ? UI_COLOR_TEXT : UI_COLOR_MUTED);
+    lv_obj_set_width(name, width - 28 - 40 - lv_obj_get_width(state) - 10);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(name, lv_font_get_line_height(&lv_font_montserrat_16));
+    lv_obj_align(name, LV_ALIGN_LEFT_MID, 40, 0);
+}
+
 /* ---- Covers ------------------------------------------------------------ */
 
 static void cover_command(lv_event_t *event, const char *action)
@@ -347,10 +390,41 @@ static void build_cover_tile(lv_obj_t *parent, const cover_t *cover, int index, 
                   UI_COLOR_BG);
 }
 
+/* A cover as a row across a narrow screen: its name and what it is doing at
+ * the left, its buttons at the right. */
+static void build_cover_row(lv_obj_t *parent, const cover_t *cover, int index, int x, int y,
+                            int width, int height)
+{
+    lv_obj_t *tile = ui_box(parent, x, y, width, height);
+    lv_obj_set_style_radius(tile, 16, 0);
+    lv_obj_set_style_bg_color(tile, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_hor(tile, 14, 0);
+    lv_obj_set_clickable(tile, true);
+    lv_obj_add_event_cb(tile, cover_tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_add_event_cb(tile, cover_tile_clicked, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)index);
+
+    const int count = cover->can_stop ? 3 : 2, button_w = 44, gap = 8;
+    int buttons_w = count * button_w + (count - 1) * gap;
+    char text[24];
+    cover_status(cover, text, sizeof(text));
+    lv_obj_t *name = ui_label(tile, cover->name, &lv_font_montserrat_16,
+                              cover->available ? UI_COLOR_TEXT : UI_COLOR_MUTED);
+    lv_obj_set_width(name, width - 28 - buttons_w - 10);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(name, lv_font_get_line_height(&lv_font_montserrat_16));
+    lv_obj_align(name, LV_ALIGN_LEFT_MID, 0, -10);
+    lv_obj_align(ui_label(tile, text, &lv_font_montserrat_14, UI_COLOR_MUTED), LV_ALIGN_LEFT_MID, 0,
+                 12);
+    cover_buttons(tile, cover, index, width - 28 - buttons_w, (height - 44) / 2, buttons_w, 44,
+                  UI_COLOR_BG);
+}
+
 static void build_grid(int width, int height)
 {
     const room_t *room = current();
-    const int margin = 16, gap = 12;
+    const int margin = 16;
+    int gap = 12;
     char text[64];
 
     snprintf(text, sizeof(text), "%s  " LV_SYMBOL_DOWN, room_name(room));
@@ -404,27 +478,29 @@ static void build_grid(int width, int height)
         x += lv_obj_get_width(chip) + 10;
     }
 
-    /* A narrow screen, such as a 320 x 480 ESP32 panel, has two lights to a
-     * row, and each cover in a row of its own so that its buttons stay wide
-     * enough to press. */
+    /* A narrow screen, such as a 320 x 480 ESP32 panel, has one light or
+     * cover to a row, which leaves the width for its name. */
     const bool small = width < 480;
-    const int columns = small ? 2 : COLUMNS;
+    const int columns = small ? 1 : COLUMNS;
     int tile_w = (width - 2 * margin - (columns - 1) * gap) / columns;
     int rows = (MAX_LIGHTS + COLUMNS - 1) / COLUMNS;
-    int tile_h = small ? 88 : (height - 64 - (rows - 1) * gap) / rows;
-    int light_rows = (room->light_count + columns - 1) / columns;
+    int tile_h = small ? 60 : (height - 64 - (rows - 1) * gap) / rows;
+    if (small) {
+        gap = 8;
+    }
     /* Lights first, then covers. More than fit can be scrolled to. */
     lv_obj_t *area = ui_box(root, 0, 64, width, height - 64);
     lv_obj_set_scrollable(area, true);
     lv_obj_set_scroll_dir(area, LV_DIR_VER);
     for (int i = 0; i < room->light_count + room->cover_count; i++) {
         int x = margin + (i % columns) * (tile_w + gap), y = (i / columns) * (tile_h + gap);
-        if (i < room->light_count) {
-            build_tile(area, &room->lights[i], i, x, y, tile_w, tile_h);
+        if (small && i < room->light_count) {
+            build_row(area, &room->lights[i], i, x, y, tile_w, tile_h);
         } else if (small) {
             int cover = i - room->light_count;
-            build_cover_tile(area, &room->covers[cover], cover, margin,
-                             (light_rows + cover) * (tile_h + gap), width - 2 * margin, tile_h);
+            build_cover_row(area, &room->covers[cover], cover, x, y, tile_w, tile_h);
+        } else if (i < room->light_count) {
+            build_tile(area, &room->lights[i], i, x, y, tile_w, tile_h);
         } else {
             int cover = i - room->light_count;
             build_cover_tile(area, &room->covers[cover], cover, x, y, tile_w, tile_h);

@@ -189,7 +189,7 @@ sudo systemctl set-default graphical.target    # if you turned the desktop off
 
 An ESP32 panel is built, installed and updated with [ESPHome](https://esphome.io). `platform/esp32/` holds an ESPHome component that runs the shared core on a Guition JC3248W535: an ESP32-S3 with a 3.5 inch 320 x 480 touchscreen. ESPHome supplies Wi-Fi, the clock and updates over the air. The panel itself talks to the hub over MQTT and registers as `esp32-` plus the last six digits of the chip's address, exactly as a Pi panel does.
 
-Status: builds, but not yet run on the board. The pages are designed for 800 x 480 and overlap at 320 x 480, so the next work is laying them out for the small screen. See them as they are now with `./build/panel_headless --width 320 --height 480 --page 0 --out small.bmp`.
+Status: running on the board. Each page has a layout of its own for a screen narrower than 480 pixels; 800 x 480 is unchanged. See a page as the board shows it with `./build/panel_headless --width 320 --height 480 --page 0 --out small.bmp`.
 
 To set a panel up:
 
