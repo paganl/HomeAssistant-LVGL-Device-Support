@@ -1,10 +1,18 @@
-"""The lights page: lights and scenes by room, and commands."""
+"""The lights page: lights, covers and scenes by room, and commands."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
 
+from homeassistant.components.cover import (
+    ATTR_CURRENT_POSITION,
+    ATTR_CURRENT_TILT_POSITION,
+    ATTR_POSITION,
+    ATTR_TILT_POSITION,
+    DOMAIN as COVER_DOMAIN,
+    CoverEntityFeature,
+)
 from homeassistant.components.light import (
     ATTR_BRIGHTNESS,
     ATTR_BRIGHTNESS_PCT,
@@ -19,6 +27,12 @@ from homeassistant.components.light import (
 from homeassistant.components.scene import DOMAIN as SCENE_DOMAIN
 from homeassistant.const import (
     ATTR_ENTITY_ID,
+    ATTR_SUPPORTED_FEATURES,
+    SERVICE_CLOSE_COVER,
+    SERVICE_OPEN_COVER,
+    SERVICE_SET_COVER_POSITION,
+    SERVICE_SET_COVER_TILT_POSITION,
+    SERVICE_STOP_COVER,
     SERVICE_TOGGLE,
     SERVICE_TURN_OFF,
     SERVICE_TURN_ON,
@@ -35,6 +49,7 @@ from homeassistant.helpers import (
 from homeassistant.util import slugify
 
 from ..const import (
+    MAX_COVERS_PER_ROOM,
     MAX_LIGHT_ROOMS,
     MAX_LIGHTS_PER_ROOM,
     MAX_SCENES_PER_ROOM,
@@ -59,17 +74,36 @@ ACTION_SET_COLOR_TEMP = "set_color_temp"
 ACTION_SET_COLOR = "set_color"
 ACTION_SCENE = "scene"
 ACTION_ALL_OFF = "all_off"
+# Covers: blinds, shutters, curtains and the like, shown with a room's lights.
+ACTION_COVERS_OPEN = "covers_open"
+ACTION_COVERS_CLOSE = "covers_close"
+COVER_ACTIONS = {
+    "cover_open": (SERVICE_OPEN_COVER, CoverEntityFeature.OPEN),
+    "cover_close": (SERVICE_CLOSE_COVER, CoverEntityFeature.CLOSE),
+    "cover_stop": (SERVICE_STOP_COVER, CoverEntityFeature.STOP),
+    "cover_position": (SERVICE_SET_COVER_POSITION, CoverEntityFeature.SET_POSITION),
+    "cover_tilt": (
+        SERVICE_SET_COVER_TILT_POSITION,
+        CoverEntityFeature.SET_TILT_POSITION,
+    ),
+}
 
 
 @dataclass(slots=True)
 class Room:
-    """An area with the lights one panel offers in it."""
+    """An area with the lights and covers one panel offers in it."""
 
     area_id: str
     name: str
     panel_id: str = ""
     lights: list[str] = field(default_factory=list)
     scenes: list[str] = field(default_factory=list)
+    covers: list[str] = field(default_factory=list)
+
+    @property
+    def shown(self) -> bool:
+        """Return whether the room has anything to show: a scene alone is not."""
+        return bool(self.lights or self.covers)
 
     @property
     def uid(self) -> str:
@@ -114,7 +148,7 @@ def resolve(
 ) -> list[Room]:
     """Return the rooms a panel offers.
 
-    Only lights and scenes carrying a label named after the panel are
+    Only lights, covers and scenes carrying a label named after the panel are
     offered, grouped by room: the panel's own room first, then the others by
     name. Rooms chosen in the panel's settings limit and order that list.
     Favourites chosen in the settings, and labelled lights that are in no
@@ -126,7 +160,7 @@ def resolve(
     favourites = Room(FAVOURITES_ID, "", panel_id)
     for entry in er.async_get(hass).entities.values():
         if (
-            entry.domain not in (LIGHT_DOMAIN, SCENE_DOMAIN)
+            entry.domain not in (LIGHT_DOMAIN, SCENE_DOMAIN, COVER_DOMAIN)
             or entry.disabled_by is not None
             or entry.hidden_by is not None
             or entry.entity_category is not None
@@ -145,23 +179,26 @@ def resolve(
             elif not targets:
                 targets.append(favourites)
         for room in targets:
-            (room.lights if entry.domain == LIGHT_DOMAIN else room.scenes).append(
-                entry.entity_id
-            )
+            {
+                LIGHT_DOMAIN: room.lights,
+                SCENE_DOMAIN: room.scenes,
+                COVER_DOMAIN: room.covers,
+            }[entry.domain].append(entry.entity_id)
     if areas:
-        ordered = [rooms[a] for a in areas if a in rooms and rooms[a].lights]
+        ordered = [rooms[a] for a in areas if a in rooms and rooms[a].shown]
     else:
         ordered = sorted(
-            (room for room in rooms.values() if room.lights),
+            (room for room in rooms.values() if room.shown),
             key=lambda room: (room.area_id != area_id, room.name.casefold()),
         )
-    if favourites.lights:
+    if favourites.shown:
         own = 1 if ordered and ordered[0].area_id == area_id else 0
         ordered.insert(own, favourites)
     del ordered[MAX_LIGHT_ROOMS:]
     for room in ordered:
         room.lights = sorted(room.lights)[:MAX_LIGHTS_PER_ROOM]
         room.scenes = sorted(room.scenes)[:MAX_SCENES_PER_ROOM]
+        room.covers = sorted(room.covers)[:MAX_COVERS_PER_ROOM]
     return ordered
 
 
@@ -207,6 +244,38 @@ def _build_light(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
     }
 
 
+def _build_cover(hass: HomeAssistant, entity_id: str) -> dict[str, Any]:
+    state = hass.states.get(entity_id)
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+        return {
+            "key": opaque_key(entity_id),
+            "name": state.name if state else entity_id,
+            "available": False,
+        }
+    attrs = state.attributes
+    features = attrs.get(ATTR_SUPPORTED_FEATURES) or 0
+    supports = [
+        name
+        for name, feature in (
+            ("position", CoverEntityFeature.SET_POSITION),
+            ("stop", CoverEntityFeature.STOP),
+            ("tilt", CoverEntityFeature.SET_TILT_POSITION),
+        )
+        if features & feature
+    ]
+    return {
+        "key": opaque_key(entity_id),
+        "name": state.name,
+        "available": True,
+        # open, closed, opening or closing
+        "state": state.state,
+        # 0 is closed and 100 is open, as in Home Assistant
+        "position": attrs.get(ATTR_CURRENT_POSITION),
+        "tilt": attrs.get(ATTR_CURRENT_TILT_POSITION),
+        "supports": supports,
+    }
+
+
 def build_room(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     """Build the shared state of one room."""
     scenes = []
@@ -218,6 +287,7 @@ def build_room(hass: HomeAssistant, room: Room) -> dict[str, Any]:
     return {
         "lights": [_build_light(hass, entity_id) for entity_id in room.lights],
         "scenes": scenes,
+        "covers": [_build_cover(hass, entity_id) for entity_id in room.covers],
     }
 
 
@@ -245,6 +315,37 @@ async def async_handle_command(
             LIGHT_DOMAIN, SERVICE_TURN_OFF, {ATTR_ENTITY_ID: room.lights}, blocking=True
         )
         return
+    if action in (ACTION_COVERS_OPEN, ACTION_COVERS_CLOSE):
+        room = next((room for room in rooms if room.key == key), None)
+        if room is None or not room.covers:
+            raise CommandError("unknown_key")
+        await hass.services.async_call(
+            COVER_DOMAIN,
+            SERVICE_OPEN_COVER if action == ACTION_COVERS_OPEN else SERVICE_CLOSE_COVER,
+            {ATTR_ENTITY_ID: room.covers},
+            blocking=True,
+        )
+        return
+    if action in COVER_ACTIONS:
+        cover = next(
+            (eid for room in rooms for eid in room.covers if opaque_key(eid) == key),
+            None,
+        )
+        if cover is None:
+            raise CommandError("unknown_key")
+        state = hass.states.get(cover)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
+            raise CommandError("unavailable")
+        service, feature = COVER_ACTIONS[action]
+        if not (state.attributes.get(ATTR_SUPPORTED_FEATURES) or 0) & feature:
+            raise CommandError("not_supported")
+        data: dict[str, Any] = {ATTR_ENTITY_ID: cover}
+        if action == "cover_position":
+            data[ATTR_POSITION] = round(_number(value, 0, 100))
+        elif action == "cover_tilt":
+            data[ATTR_TILT_POSITION] = round(_number(value, 0, 100))
+        await hass.services.async_call(COVER_DOMAIN, service, data, blocking=True)
+        return
     if action == ACTION_SCENE:
         scene = next(
             (eid for room in rooms for eid in room.scenes if opaque_key(eid) == key),
@@ -266,7 +367,7 @@ async def async_handle_command(
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
         raise CommandError("unavailable")
     attrs = state.attributes
-    data: dict[str, Any] = {ATTR_ENTITY_ID: entity_id}
+    data = {ATTR_ENTITY_ID: entity_id}
     service = SERVICE_TURN_ON
 
     if action == ACTION_TOGGLE:

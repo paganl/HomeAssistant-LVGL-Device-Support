@@ -58,6 +58,7 @@ PAGE_LIGHTS: Final = "lights"
 MAX_LIGHT_ROOMS: Final = 8
 MAX_LIGHTS_PER_ROOM: Final = 12
 MAX_SCENES_PER_ROOM: Final = 4
+MAX_COVERS_PER_ROOM: Final = 8
 
 PAGE_ENERGY: Final = "energy"
 # Live power changes constantly; it is published at most this often.

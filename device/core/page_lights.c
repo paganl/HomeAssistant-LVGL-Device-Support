@@ -1,4 +1,5 @@
-/* The lights page: one room at a time, with a switcher to the other rooms. */
+/* The lights page: one room at a time, with a switcher to the other rooms.
+ * A room's covers (blinds, shutters, curtains) stand after its lights. */
 #include <stdio.h>
 #include <string.h>
 
@@ -9,6 +10,7 @@
 #define MAX_ROOMS 8
 #define MAX_LIGHTS 12
 #define MAX_SCENES 4
+#define MAX_COVERS 8
 #define COLUMNS 4
 
 #define COLOR_WARM lv_color_hex(0xffc46b)
@@ -16,7 +18,7 @@
 #define COLOR_OFF lv_color_hex(0x3a4654)
 #define COLOR_TILE_ON lv_color_hex(0x27384a)
 
-typedef enum { VIEW_GRID, VIEW_ROOMS, VIEW_DETAIL } view_t;
+typedef enum { VIEW_GRID, VIEW_ROOMS, VIEW_DETAIL, VIEW_COVER } view_t;
 
 typedef struct {
     char key[12];
@@ -33,6 +35,17 @@ typedef struct {
     char name[40];
 } scene_t;
 
+typedef enum { COVER_OPEN, COVER_CLOSED, COVER_OPENING, COVER_CLOSING } cover_state_t;
+
+typedef struct {
+    char key[12];
+    char name[40];
+    bool available;
+    cover_state_t state;
+    bool can_position, can_stop, can_tilt;
+    int position, tilt; /* 0 closed to 100 open, or -1 when unknown */
+} cover_t;
+
 typedef struct {
     char key[12];
     char name[40];
@@ -41,6 +54,8 @@ typedef struct {
     int light_count;
     scene_t scenes[MAX_SCENES];
     int scene_count;
+    cover_t covers[MAX_COVERS];
+    int cover_count;
 } room_t;
 
 static room_t rooms[MAX_ROOMS];
@@ -172,9 +187,10 @@ static void all_off_clicked(lv_event_t *event)
     queue_rebuild();
 }
 
-static void build_tile(const light_t *light, int index, int x, int y, int width, int height)
+static void build_tile(lv_obj_t *parent, const light_t *light, int index, int x, int y, int width,
+                       int height)
 {
-    lv_obj_t *tile = ui_box(root, x, y, width, height);
+    lv_obj_t *tile = ui_box(parent, x, y, width, height);
     lv_obj_set_style_radius(tile, 16, 0);
     lv_obj_set_style_bg_color(tile, light->available && light->on ? COLOR_TILE_ON : UI_COLOR_CARD,
                               0);
@@ -209,6 +225,128 @@ static void build_tile(const light_t *light, int index, int x, int y, int width,
     lv_obj_align(name, LV_ALIGN_BOTTOM_LEFT, 0, 0);
 }
 
+/* ---- Covers ------------------------------------------------------------ */
+
+static void cover_command(lv_event_t *event, const char *action)
+{
+    const room_t *room = current();
+    const cover_t *cover = &room->covers[(intptr_t)lv_event_get_user_data(event)];
+    if (cover->available) {
+        panel_send_command("lights", action, cover->key, "null");
+    }
+}
+
+static void cover_open_clicked(lv_event_t *event)
+{
+    cover_command(event, "cover_open");
+}
+
+static void cover_stop_clicked(lv_event_t *event)
+{
+    cover_command(event, "cover_stop");
+}
+
+static void cover_close_clicked(lv_event_t *event)
+{
+    cover_command(event, "cover_close");
+}
+
+/* A touch on the tile itself opens the cover's own view, if it has more to
+ * set than open and closed. */
+static void cover_tile_clicked(lv_event_t *event)
+{
+    const room_t *room = current();
+    int index = (int)(intptr_t)lv_event_get_user_data(event);
+    const cover_t *cover = &room->covers[index];
+    if (cover->available && (cover->can_position || cover->can_tilt)) {
+        detail = index;
+        show_view(VIEW_COVER);
+    }
+}
+
+static void covers_all_clicked(lv_event_t *event)
+{
+    const room_t *room = current();
+    panel_send_command("lights", lv_event_get_user_data(event) != NULL ? "covers_open"
+                                                                       : "covers_close",
+                       room->key, "null");
+}
+
+/* How far open a cover is, in words or as a percentage, with an arrow while
+ * it moves. */
+static void cover_status(const cover_t *cover, char *text, size_t size)
+{
+    const char *arrow = cover->state == COVER_OPENING   ? LV_SYMBOL_UP " "
+                        : cover->state == COVER_CLOSING ? LV_SYMBOL_DOWN " "
+                                                        : "";
+    if (!cover->available) {
+        snprintf(text, size, "%s", "--");
+    } else if (cover->position > 0 && cover->position < 100) {
+        snprintf(text, size, "%s%d%%", arrow, cover->position);
+    } else {
+        bool closed = cover->position == 0 || (cover->position < 0 && cover->state == COVER_CLOSED);
+        snprintf(text, size, "%s%s", arrow, tr(closed ? STR_COVER_CLOSED : STR_COVER_OPEN));
+    }
+}
+
+/* Open, stop and close, side by side. */
+static void cover_buttons(lv_obj_t *parent, const cover_t *cover, int index, int x, int y,
+                          int width, int height, lv_color_t color)
+{
+    const struct {
+        const char *symbol;
+        lv_event_cb_t clicked;
+        bool active;
+    } buttons[] = {
+        {LV_SYMBOL_UP, cover_open_clicked, cover->state == COVER_OPENING},
+        {LV_SYMBOL_STOP, cover_stop_clicked, false},
+        {LV_SYMBOL_DOWN, cover_close_clicked, cover->state == COVER_CLOSING},
+    };
+    const int gap = 8, count = cover->can_stop ? 3 : 2;
+    int each = (width - (count - 1) * gap) / count;
+    for (int i = 0, shown = 0; i < 3; i++) {
+        if (i == 1 && !cover->can_stop) {
+            continue;
+        }
+        lv_obj_t *button = ui_button(parent, buttons[i].symbol, &lv_font_montserrat_16, each,
+                                     height, buttons[i].active ? UI_COLOR_ACCENT : color,
+                                     buttons[i].clicked, index);
+        lv_obj_set_pos(button, x + shown++ * (each + gap), y);
+        if (!cover->available) {
+            lv_obj_set_style_opa(button, LV_OPA_40, 0);
+        }
+    }
+}
+
+static void build_cover_tile(lv_obj_t *parent, const cover_t *cover, int index, int x, int y,
+                             int width, int height)
+{
+    lv_obj_t *tile = ui_box(parent, x, y, width, height);
+    lv_obj_set_style_radius(tile, 16, 0);
+    lv_obj_set_style_bg_color(tile, UI_COLOR_CARD, 0);
+    lv_obj_set_style_bg_opa(tile, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(tile, 14, 0);
+    lv_obj_set_clickable(tile, true);
+    lv_obj_add_event_cb(tile, cover_tile_clicked, LV_EVENT_SHORT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_add_event_cb(tile, cover_tile_clicked, LV_EVENT_LONG_PRESSED, (void *)(intptr_t)index);
+
+    char text[24];
+    cover_status(cover, text, sizeof(text));
+    lv_obj_t *status = ui_label(tile, text, &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_align(status, LV_ALIGN_TOP_RIGHT, 0, 2);
+    lv_obj_update_layout(status);
+
+    lv_obj_t *name = ui_label(tile, cover->name, &lv_font_montserrat_16,
+                              cover->available ? UI_COLOR_TEXT : UI_COLOR_MUTED);
+    lv_obj_set_width(name, width - 28 - lv_obj_get_width(status) - 8);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_align(name, LV_ALIGN_TOP_LEFT, 0, 0);
+
+    const int buttons_h = 40;
+    cover_buttons(tile, cover, index, 0, height - 28 - buttons_h, width - 28, buttons_h,
+                  UI_COLOR_BG);
+}
+
 static void build_grid(int width, int height)
 {
     const room_t *room = current();
@@ -229,6 +367,22 @@ static void build_grid(int width, int height)
     lv_obj_align(all_off, LV_ALIGN_TOP_RIGHT, -margin, 8);
     lv_obj_update_layout(all_off);
     int limit = width - margin - lv_obj_get_width(all_off) - 10;
+    if (room->light_count == 0) {
+        /* A room with covers only has no lights to turn off. */
+        lv_obj_delete(all_off);
+        limit = width - margin;
+    }
+    if (room->cover_count > 0) {
+        /* Every cover in the room, open or closed. */
+        for (int open = 0; open < 2; open++) {
+            lv_obj_t *all = ui_button(root, open ? LV_SYMBOL_UP : LV_SYMBOL_DOWN,
+                                      &lv_font_montserrat_16, 48, 44, UI_COLOR_CARD,
+                                      covers_all_clicked, open);
+            limit -= 48;
+            lv_obj_set_pos(all, limit, 8);
+            limit -= 10;
+        }
+    }
 
     for (int i = 0; i < room->scene_count; i++) {
         lv_obj_t *chip = ui_button(root, room->scenes[i].name, &lv_font_montserrat_16,
@@ -246,9 +400,18 @@ static void build_grid(int width, int height)
     int tile_w = (width - 2 * margin - (COLUMNS - 1) * gap) / COLUMNS;
     int rows = (MAX_LIGHTS + COLUMNS - 1) / COLUMNS;
     int tile_h = (height - 64 - (rows - 1) * gap) / rows;
-    for (int i = 0; i < room->light_count; i++) {
-        build_tile(&room->lights[i], i, margin + (i % COLUMNS) * (tile_w + gap),
-                   64 + (i / COLUMNS) * (tile_h + gap), tile_w, tile_h);
+    /* Lights first, then covers. More than fit can be scrolled to. */
+    lv_obj_t *area = ui_box(root, 0, 64, width, height - 64);
+    lv_obj_set_scrollable(area, true);
+    lv_obj_set_scroll_dir(area, LV_DIR_VER);
+    for (int i = 0; i < room->light_count + room->cover_count; i++) {
+        int x = margin + (i % COLUMNS) * (tile_w + gap), y = (i / COLUMNS) * (tile_h + gap);
+        if (i < room->light_count) {
+            build_tile(area, &room->lights[i], i, x, y, tile_w, tile_h);
+        } else {
+            int cover = i - room->light_count;
+            build_cover_tile(area, &room->covers[cover], cover, x, y, tile_w, tile_h);
+        }
     }
 }
 
@@ -350,7 +513,7 @@ static void power_changed(lv_event_t *event)
 }
 
 static void slider_row(const char *title, int y, int width, int kind, int low, int high, int value,
-                       const lv_grad_dsc_t *gradient)
+                       const lv_grad_dsc_t *gradient, lv_event_cb_t released)
 {
     lv_obj_set_pos(ui_label(root, title, &lv_font_montserrat_16, UI_COLOR_MUTED), 32, y);
     lv_obj_t *slider = lv_slider_create(root);
@@ -369,7 +532,7 @@ static void slider_row(const char *title, int y, int width, int kind, int low, i
         lv_obj_set_style_bg_color(slider, UI_COLOR_ACCENT, LV_PART_INDICATOR);
     }
     lv_obj_add_event_cb(slider, slider_pressed, LV_EVENT_PRESSED, NULL);
-    lv_obj_add_event_cb(slider, slider_released, LV_EVENT_RELEASED, (void *)(intptr_t)kind);
+    lv_obj_add_event_cb(slider, released, LV_EVENT_RELEASED, (void *)(intptr_t)kind);
 }
 
 static void build_detail(int width, int height)
@@ -424,18 +587,82 @@ static void build_detail(int width, int height)
 
     int y = 80;
     if (light->can_dim) {
-        slider_row(tr(STR_BRIGHTNESS), y, width, 0, 0, 100, light->on ? light->brightness : 0, NULL);
+        slider_row(tr(STR_BRIGHTNESS), y, width, 0, 0, 100, light->on ? light->brightness : 0, NULL, slider_released);
         y += 84;
     }
     if (light->can_temp && light->max_temp > light->min_temp) {
         slider_row(tr(STR_WARMTH), y, width, 1, light->min_temp, light->max_temp,
-                   light->color_temp > 0 ? light->color_temp : light->min_temp, &warmth);
+                   light->color_temp > 0 ? light->color_temp : light->min_temp, &warmth, slider_released);
         y += 84;
     }
     if (light->can_color) {
-        slider_row(tr(STR_COLOUR), y, width, 2, 0, 359, light->hue, &rainbow);
+        slider_row(tr(STR_COLOUR), y, width, 2, 0, 359, light->hue, &rainbow, slider_released);
         y += 84;
-        slider_row(tr(STR_SATURATION), y, width, 3, 0, 100, light->saturation, &fade);
+        slider_row(tr(STR_SATURATION), y, width, 3, 0, 100, light->saturation, &fade, slider_released);
+    }
+}
+
+/* ---- One cover --------------------------------------------------------- */
+
+static cover_t *detail_cover(void)
+{
+    room_t *room = current();
+    return room != NULL && detail < room->cover_count ? &room->covers[detail] : NULL;
+}
+
+static void cover_slider_released(lv_event_t *event)
+{
+    cover_t *cover = detail_cover();
+    bool tilt = lv_event_get_user_data(event) != NULL;
+    int value = lv_slider_get_value(lv_event_get_target_obj(event));
+    dragging = false;
+    if (cover == NULL) {
+        return;
+    }
+    char json[16];
+    snprintf(json, sizeof(json), "%d", value);
+    if (tilt) {
+        cover->tilt = value;
+    } else {
+        cover->position = value;
+    }
+    panel_send_command("lights", tilt ? "cover_tilt" : "cover_position", cover->key, json);
+}
+
+static void build_cover(int width, int height)
+{
+    const cover_t *cover = detail_cover();
+    if (cover == NULL || !cover->available) {
+        view = VIEW_GRID;
+        build_grid(width, height);
+        return;
+    }
+    lv_obj_align(ui_button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
+                           open_view, VIEW_GRID),
+                 LV_ALIGN_TOP_LEFT, 16, 8);
+    char text[24];
+    cover_status(cover, text, sizeof(text));
+    lv_obj_t *name = ui_label(root, cover->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
+    lv_obj_set_width(name, width - 440);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_pos(name, 80, 20);
+    lv_obj_align(ui_label(root, text, &lv_font_montserrat_16, UI_COLOR_MUTED), LV_ALIGN_TOP_RIGHT,
+                 -264, 22);
+    cover_buttons(root, cover, detail, width - 240, 8, 224, 48, UI_COLOR_CARD);
+
+    int y = 96;
+    if (cover->can_position) {
+        slider_row(tr(STR_COVER_POSITION), y, width, 0, 0, 100,
+                   cover->position < 0 ? 0 : cover->position, NULL, cover_slider_released);
+        lv_obj_set_pos(ui_label(root, tr(STR_COVER_CLOSED), &lv_font_montserrat_14, UI_COLOR_MUTED),
+                       48, y + 62);
+        lv_obj_align(ui_label(root, tr(STR_COVER_OPEN), &lv_font_montserrat_14, UI_COLOR_MUTED),
+                     LV_ALIGN_TOP_RIGHT, -48, y + 62);
+        y += 110;
+    }
+    if (cover->can_tilt) {
+        slider_row(tr(STR_COVER_TILT), y, width, 1, 0, 100, cover->tilt < 0 ? 0 : cover->tilt, NULL,
+                   cover_slider_released);
     }
 }
 
@@ -456,6 +683,8 @@ static void rebuild(void)
         build_rooms(width, height);
     } else if (view == VIEW_DETAIL) {
         build_detail(width, height);
+    } else if (view == VIEW_COVER) {
+        build_cover(width, height);
     } else {
         build_grid(width, height);
     }
@@ -526,7 +755,7 @@ void page_lights_set_rooms(const cJSON *model)
     }
     ui_set_page_empty("lights", room_count == 0);
     if (root != NULL) {
-        if (view == VIEW_DETAIL) {
+        if (view == VIEW_DETAIL || view == VIEW_COVER) {
             view = VIEW_GRID;
         }
         rebuild();
@@ -599,6 +828,29 @@ void page_lights_set_room(const char *key, const cJSON *model)
         scene_t *scene = &room->scenes[room->scene_count++];
         copy_string(scene->key, sizeof(scene->key), entry, "key");
         copy_string(scene->name, sizeof(scene->name), entry, "name");
+    }
+    room->cover_count = 0;
+    cJSON_ArrayForEach(entry, cJSON_GetObjectItemCaseSensitive(model, "covers"))
+    {
+        if (room->cover_count >= MAX_COVERS) {
+            break;
+        }
+        cover_t *cover = &room->covers[room->cover_count++];
+        memset(cover, 0, sizeof(*cover));
+        copy_string(cover->key, sizeof(cover->key), entry, "key");
+        copy_string(cover->name, sizeof(cover->name), entry, "name");
+        cover->available = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(entry, "available"));
+        char state[12];
+        copy_string(state, sizeof(state), entry, "state");
+        cover->state = strcmp(state, "closed") == 0    ? COVER_CLOSED
+                       : strcmp(state, "opening") == 0 ? COVER_OPENING
+                       : strcmp(state, "closing") == 0 ? COVER_CLOSING
+                                                       : COVER_OPEN;
+        cover->can_position = supports(entry, "position");
+        cover->can_stop = supports(entry, "stop");
+        cover->can_tilt = supports(entry, "tilt");
+        cover->position = int_or(entry, "position", -1);
+        cover->tilt = int_or(entry, "tilt", -1);
     }
     /* Leave the screen alone while a slider is being dragged. */
     if (root != NULL && !dragging && (room == current() || view == VIEW_ROOMS)) {

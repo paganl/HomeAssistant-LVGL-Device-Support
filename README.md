@@ -16,7 +16,7 @@ A panel is a set of pages you swipe between, under a status bar with the clock, 
 | --- | --- |
 | [Climate](#climate-page) | Up to four zones: target temperature, mode, and off |
 | [Music](#music-page) | Music Assistant players: what is playing with its cover, browse, search, and speakers playing together |
-| [Lights](#lights-page) | The lights and scenes labelled for this panel, room by room |
+| [Lights](#lights-page) | The lights, covers and scenes labelled for this panel, room by room |
 | [Energy](#energy-page) | Solar, grid, battery, gas and water from the Energy dashboard |
 | [Car](#car-page) | Battery, range, charging, start and stop |
 | [Watch winder](#watch-winder-page) | Turns, cycles, schedule, start and stop |
@@ -282,27 +282,31 @@ Every intent is acknowledged on `<base>/panel/<id>/ack`. The panel shows a short
 
 ## Lights page
 
-The lights page shows only the lights and scenes you give a label named after the panel. It shows one room at a time, opens on the panel's own room and has a switcher to the other rooms, so a panel is not limited to the room it hangs in.
+The lights page shows only the lights, covers (blinds, shutters, curtains) and scenes you give a label named after the panel. It shows one room at a time, opens on the panel's own room and has a switcher to the other rooms, so a panel is not limited to the room it hangs in.
 
 To add lights to a panel:
 
 1. Find the panel's ID: it is in the name of the panel's device in Home Assistant (for example `sim-0001`), and the panel shows it on the lights page while it has no lights.
 2. In **Settings → Areas, labels & zones → Labels**, create a label with that ID as its name. Case, spaces and punctuation do not matter: `Sim 0001` matches too.
-3. Give the label to each light and scene the panel should show.
+3. Give the label to each light, cover and scene the panel should show.
 
 A light can carry the labels of several panels. A panel with no labelled lights shows none.
 
 ![Lights page](docs/images/lights-en.png)
 
-- **Rooms:** each Home Assistant area with labelled lights (up to eight rooms, twelve lights and four scenes each). The panel's own area comes first.
+- **Rooms:** each Home Assistant area with labelled lights or covers (up to eight rooms, with twelve lights, eight covers and four scenes each). The panel's own area comes first.
 - **Favourites:** lights and scenes chosen as favourites in the panel's settings appear together as a "Favourites" room, second in the list, whether or not they carry the label. Labelled lights that are in no area appear there too.
 - **Tap** a light to toggle it. **Press and hold** a light to open brightness, warmth and, for colour bulbs, colour and colour strength.
 - **Scenes** in the room appear as buttons along the top, next to **All off**.
+- **Covers** in the room stand after its lights, each with open, stop and close and how far open it is. The button for the direction a cover is moving in is lit. Touch the tile itself for a position slider, and a tilt slider for blinds that have one; a cover that only opens and closes has no such view. The two arrows beside **All off** open or close every cover in the room. A room with covers and no lights is offered too.
+- A room with more tiles than fit can be scrolled.
+
+![A cover's own view](docs/images/cover-en.png)
 
 | Topic | Carries |
 | --- | --- |
 | `<base>/panel/<id>/state/lights` | The rooms this panel offers, in order: `{"rooms":[{"key","name","kind"}]}` |
-| `<base>/shared/lights/<room key>/state` | One room's lights and scenes, as offered to one panel. The room key is different for each panel |
+| `<base>/shared/lights/<room key>/state` | One room's lights, covers and scenes, as offered to one panel. The room key is different for each panel |
 
 Each light carries `key`, `name`, `available`, `on`, `brightness` (1 to 100), `supports` (`brightness`, `color_temp`, `color`), `color_temp`, `min_temp`, `max_temp` (kelvin) and `hs`.
 
@@ -316,6 +320,11 @@ Intents use `"page":"lights"`:
 | `set_color` | light | `[hue 0-360, saturation 0-100]` |
 | `scene` | scene | none |
 | `all_off` | room | none |
+| `cover_open`, `cover_close`, `cover_stop` | cover | none |
+| `cover_position`, `cover_tilt` | cover | 0 (closed) to 100 (open) |
+| `covers_open`, `covers_close` | room | none |
+
+Each cover carries `key`, `name`, `available`, `state` (`open`, `closed`, `opening`, `closing`), `position` and `tilt` (0 to 100, or `null`) and `supports` (`position`, `stop`, `tilt`). An intent the cover does not support is refused with `not_supported`.
 
 ## Car page
 
