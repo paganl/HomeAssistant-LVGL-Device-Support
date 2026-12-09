@@ -369,7 +369,7 @@ ESPHome's OTA only updates firmware built with ESPHome, so using it means making
 | ESPHome as the ESP32 platform layer, with the shared core packaged as an ESPHome external component | OTA, Wi-Fi provisioning and Home Assistant update entities come for free | ESPHome owns the build; the core must fit its component model; data still flows over MQTT, not the native API |
 | Plain ESP-IDF firmware | Full control; same CMake build as the Pi | OTA must be built with ESP-IDF's own OTA support, driven by the same `fw_target` as the Pi |
 
-This is undecided until an ESP32 board is chosen.
+Decided: plain ESP-IDF, in `device/platform/esp32/`. Updates over the air are not built yet.
 
 ## Decisions and open questions
 
@@ -393,8 +393,8 @@ Entities can be chosen in Home Assistant instead of being discovered, at two lev
 ### Open questions
 
 - [x] Is there already an MQTT broker running alongside Home Assistant?
-- [ ] Which ESP32 board and screen size to buy? No ESP32 hardware yet; the Pi is the first target.
+- [x] Which ESP32 board and screen size to buy? The first is a Guition JC3248W535: ESP32-S3, 3.5 inch, 320 x 480 portrait.
 - [ ] Decided: the first firmware ships English and Dutch.
-- [ ] ESP32 updates: ESPHome as the platform layer, or plain ESP-IDF? The Pi route is defined under Firmware updates.
+- [x] ESP32 updates: ESPHome as the platform layer, or plain ESP-IDF? Plain ESP-IDF, with the same CMake-based build as the Pi; updates over the air are still to be built on ESP-IDF's own support.
 - [ ] What is the payload schema for each page? This is the next piece of design, since both halves build against it.
 

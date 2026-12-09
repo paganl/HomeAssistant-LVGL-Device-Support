@@ -1,0 +1,12 @@
+# The core keeps its state in static arrays sized for a Raspberry Pi (the
+# album-art buffer alone is half a megabyte), far more than the ESP32's
+# internal RAM. Put the core's zero-initialised data in PSRAM, and leave the
+# platform's own files where they are.
+[mapping:panel]
+archive: libmain.a
+entries:
+    * (extram_bss)
+    main (default)
+    display (default)
+    touch (default)
+    net (default)

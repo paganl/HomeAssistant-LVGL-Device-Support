@@ -1,0 +1,7 @@
+dependencies:
+  # 5.x: the MQTT client and cJSON are still part of ESP-IDF there.
+  idf: ">=5.3,<6.0"
+  # The same LVGL release as the simulator and the Pi (device/CMakeLists.txt).
+  lvgl/lvgl:
+    git: https://github.com/lvgl/lvgl.git
+    version: v9.6.0

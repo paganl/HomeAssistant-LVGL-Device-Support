@@ -1,0 +1,38 @@
+menu "LVGL panel"
+
+    config PANEL_WIFI_SSID
+        string "Wi-Fi network name"
+        default ""
+
+    config PANEL_WIFI_PASSWORD
+        string "Wi-Fi password"
+        default ""
+
+    config PANEL_MQTT_URI
+        string "MQTT broker address"
+        default "mqtt://homeassistant.local:1883"
+
+    config PANEL_MQTT_USER
+        string "MQTT user"
+        default ""
+
+    config PANEL_MQTT_PASSWORD
+        string "MQTT password"
+        default ""
+
+    config PANEL_BASE_TOPIC
+        string "Base topic of the hub"
+        default "lvgl"
+
+    config PANEL_TZ
+        string "Time zone, as a POSIX TZ string"
+        default "CET-1CEST,M3.5.0,M10.5.0/3"
+        help
+            The clock and the times on the idle screen use this. The default
+            is Central European Time with daylight saving.
+
+    config PANEL_IDLE_SECONDS
+        int "Seconds without touch before the idle screen"
+        default 120
+
+endmenu
