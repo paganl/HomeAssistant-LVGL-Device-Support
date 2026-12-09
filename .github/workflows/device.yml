@@ -34,3 +34,23 @@ jobs:
         with:
           name: screenshots
           path: "*.bmp"
+
+  esp32:
+    name: ESP32 firmware
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: espressif/esp-idf-ci-action@v1
+        with:
+          esp_idf_version: v5.5
+          target: esp32s3
+          path: device/platform/esp32
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-jc3248w535
+          path: |
+            device/platform/esp32/build/lvgl_panel_esp32.bin
+            device/platform/esp32/build/bootloader/bootloader.bin
+            device/platform/esp32/build/partition_table/partition-table.bin
+            device/platform/esp32/build/ota_data_initial.bin
+            device/platform/esp32/build/flasher_args.json

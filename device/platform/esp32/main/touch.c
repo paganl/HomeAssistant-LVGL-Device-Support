@@ -1,0 +1,68 @@
+/* Touch on the JC3248W535. The AXS15231B answers on I2C: write a fixed
+ * request, read back eight bytes holding the number of fingers and where the
+ * first one is, already in screen pixels. */
+#include "driver/i2c_master.h"
+#include "esp_log.h"
+
+#include "board.h"
+
+static const char *TAG = "touch";
+static i2c_master_dev_handle_t device;
+
+static void read_touch(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    LV_UNUSED(indev);
+    static const uint8_t request[11] = {0xB5, 0xAB, 0xA5, 0x5A, 0x00, 0x00, 0x00, 0x08};
+    static int32_t last_x, last_y;
+    uint8_t reply[8] = {0};
+
+    /* LVGL wants the last position with a release, so it is kept. */
+    data->point.x = last_x;
+    data->point.y = last_y;
+    data->state = LV_INDEV_STATE_RELEASED;
+
+    if (i2c_master_transmit(device, request, sizeof(request), 20) != ESP_OK ||
+        i2c_master_receive(device, reply, sizeof(reply), 20) != ESP_OK) {
+        return;
+    }
+    if (reply[0] != 0 || reply[1] == 0) {
+        return; /* no finger */
+    }
+    int32_t x = ((reply[2] & 0x0F) << 8) | reply[3];
+    int32_t y = ((reply[4] & 0x0F) << 8) | reply[5];
+    if (x >= BOARD_WIDTH || y >= BOARD_HEIGHT) {
+        return;
+    }
+    last_x = x;
+    last_y = y;
+    data->point.x = x;
+    data->point.y = y;
+    data->state = LV_INDEV_STATE_PRESSED;
+}
+
+void touch_init(lv_display_t *display)
+{
+    const i2c_master_bus_config_t bus_config = {
+        .i2c_port = I2C_NUM_0,
+        .sda_io_num = BOARD_TOUCH_SDA,
+        .scl_io_num = BOARD_TOUCH_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags = {.enable_internal_pullup = true},
+    };
+    const i2c_device_config_t device_config = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = BOARD_TOUCH_ADDRESS,
+        .scl_speed_hz = 400000,
+    };
+    i2c_master_bus_handle_t bus;
+    if (i2c_new_master_bus(&bus_config, &bus) != ESP_OK ||
+        i2c_master_bus_add_device(bus, &device_config, &device) != ESP_OK) {
+        ESP_LOGE(TAG, "cannot open the touch controller; the panel will not respond to touch");
+        return;
+    }
+    lv_indev_t *indev = lv_indev_create();
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(indev, read_touch);
+    lv_indev_set_display(indev, display);
+}
