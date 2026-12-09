@@ -32,9 +32,11 @@ void display_set_backlight(int percent); /* 0 off, 1 to 100 */
 /* touch.c */
 void touch_init(lv_display_t *display);
 
-/* net.c: Wi-Fi, the clock and MQTT. net_start returns at once; net_poll
- * hands what arrived to the core and must be called from the UI task. */
-void net_start(const char *client_id);
+/* net.c: the MQTT connection. net_start only notes the settings; the
+ * client connects once net_network_up has been called. net_poll hands what
+ * arrived to the core and must be called from the UI task. */
+void net_start(const char *client_id, const char *uri, const char *user, const char *password);
+void net_network_up(void);
 void net_poll(void);
 void net_publish(const char *topic, const char *payload, int qos, bool retain);
 void net_subscribe(const char *filter, int qos);
