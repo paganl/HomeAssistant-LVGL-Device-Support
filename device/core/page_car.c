@@ -259,6 +259,18 @@ static void tile(int x, int y, int width, int height, const char *name, const ch
                  lv_color_t color)
 {
     lv_obj_t *obj = card(root, x, y, width, height);
+    if (width < 120) {
+        /* A narrow tile on a small screen: smaller figures, and a name that
+         * is cut short if it must be. */
+        lv_obj_t *title = ui_label(obj, name, &lv_font_montserrat_14, UI_COLOR_MUTED);
+        lv_obj_set_width(title, width - 20);
+        lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_set_height(title, lv_font_get_line_height(&lv_font_montserrat_14));
+        lv_obj_set_pos(title, 10, 12);
+        lv_obj_align(ui_label(obj, value, &lv_font_montserrat_20, color), LV_ALIGN_BOTTOM_LEFT, 10,
+                     -12);
+        return;
+    }
     lv_obj_set_pos(ui_label(obj, name, &lv_font_montserrat_14, UI_COLOR_MUTED), 16, 14);
     lv_obj_align(ui_label(obj, value, &lv_font_montserrat_28, color), LV_ALIGN_BOTTOM_LEFT, 16,
                  -12);
@@ -275,9 +287,17 @@ static void rebuild(void)
         lv_obj_center(hint);
         return;
     }
-    const int margin = 16, gap = 12, row_h = 92;
+    /* A narrow screen, such as a 320 x 480 ESP32 panel, has the gauge alone
+     * in the middle, the figures in a row under it and the buttons in a row
+     * of their own. There is no room for the drawing of the car. */
+    const bool small = width < 480;
+    const int margin = 16, gap = 12, row_h = small ? 72 : 92, button_h = 52;
     int inner = width - 2 * margin;
+    int buttons = (car.can_start ? 1 : 0) + (car.can_stop ? 1 : 0);
     int hero_h = height - 8 - gap - row_h;
+    if (small && buttons > 0) {
+        hero_h -= gap + button_h;
+    }
     char text[48];
     double level = isnan(car.soc) ? 0 : car.soc > 100 ? 100 : car.soc < 0 ? 0 : car.soc;
     lv_color_t color = level_color();
@@ -288,9 +308,17 @@ static void rebuild(void)
     if (gauge > 220) {
         gauge = 220;
     }
-    draw_gauge(hero, 24, (hero_h - gauge) / 2 + 6, gauge, level, color);
-    int car_x = 24 + gauge + (inner - 24 - gauge - CAR_W) / 2;
-    draw_car(hero, car_x, hero_h - CAR_H - 40, level, color);
+    if (small) {
+        /* Smaller, and lower, to leave the top of the card for the status. */
+        if (gauge > hero_h - 72) {
+            gauge = hero_h - 72;
+        }
+        draw_gauge(hero, (inner - gauge) / 2, (hero_h - gauge) / 2 + 20, gauge, level, color);
+    } else {
+        draw_gauge(hero, 24, (hero_h - gauge) / 2 + 6, gauge, level, color);
+        int car_x = 24 + gauge + (inner - 24 - gauge - CAR_W) / 2;
+        draw_car(hero, car_x, hero_h - CAR_H - 40, level, color);
+    }
 
     lv_color_t status_color;
     status_text(text, sizeof(text), &status_color);
@@ -300,7 +328,11 @@ static void rebuild(void)
         lv_obj_set_style_bg_color(chip, status_color, 0);
         lv_obj_set_style_bg_opa(chip, LV_OPA_20, 0);
         lv_obj_set_style_pad_hor(chip, 14, 0);
-        lv_obj_align(chip, LV_ALIGN_TOP_RIGHT, -18, 16);
+        if (small) {
+            lv_obj_align(chip, LV_ALIGN_TOP_MID, 0, 12);
+        } else {
+            lv_obj_align(chip, LV_ALIGN_TOP_RIGHT, -18, 16);
+        }
         lv_obj_center(ui_label(chip, text, &lv_font_montserrat_14, status_color));
     }
 
@@ -342,29 +374,38 @@ static void rebuild(void)
         snprintf(figures[count].value, sizeof(figures[count].value), "%.0f min", car.finish_min);
         count++;
     }
-    int buttons = (car.can_start ? 1 : 0) + (car.can_stop ? 1 : 0);
-    int cells = count + buttons;
-    if (cells == 0) {
+    int cells = small ? count : count + buttons;
+    int x = margin, y = 8 + hero_h + gap;
+    if (cells > 0) {
+        int tile_w = (inner - (cells - 1) * gap) / cells;
+        for (int i = 0; i < count; i++) {
+            tile(x, y, tile_w, row_h, figures[i].name, figures[i].value, figures[i].color);
+            x += tile_w + gap;
+        }
+    }
+    if (buttons == 0) {
         return;
     }
-    int cell_w = (inner - (cells - 1) * gap) / cells;
-    int x = margin, y = 8 + hero_h + gap;
-    for (int i = 0; i < count; i++) {
-        tile(x, y, cell_w, row_h, figures[i].name, figures[i].value, figures[i].color);
-        x += cell_w + gap;
+    int cell_w = cells > 0 ? (inner - (cells - 1) * gap) / cells : inner;
+    int button_height = row_h;
+    if (small) {
+        cell_w = (inner - (buttons - 1) * gap) / buttons;
+        button_height = button_h;
+        x = margin;
+        y += row_h + gap;
     }
     if (car.can_start) {
         snprintf(text, sizeof(text), LV_SYMBOL_PLAY "  %s", tr(STR_START));
-        lv_obj_t *start = ui_button(root, text, &lv_font_montserrat_16, cell_w, row_h, COLOR_GOOD,
-                                    action_clicked, 1);
+        lv_obj_t *start = ui_button(root, text, &lv_font_montserrat_16, cell_w, button_height,
+                                    COLOR_GOOD, action_clicked, 1);
         lv_obj_set_style_radius(start, 16, 0);
         lv_obj_set_pos(start, x, y);
         x += cell_w + gap;
     }
     if (car.can_stop) {
         snprintf(text, sizeof(text), LV_SYMBOL_STOP "  %s", tr(STR_STOP));
-        lv_obj_t *stop = ui_button(root, text, &lv_font_montserrat_16, cell_w, row_h, COLOR_LOW,
-                                   action_clicked, 0);
+        lv_obj_t *stop = ui_button(root, text, &lv_font_montserrat_16, cell_w, button_height,
+                                   COLOR_LOW, action_clicked, 0);
         lv_obj_set_style_radius(stop, 16, 0);
         lv_obj_set_pos(stop, x, y);
     }
