@@ -23,6 +23,7 @@ LV_FONT_DECLARE(font_clock_ring);
 #define COLOR_SOLAR lv_color_hex(0xffb300)
 #define COLOR_GRID lv_color_hex(0x5c9dff)
 #define COLOR_BATTERY lv_color_hex(0x4caf50)
+#define COLOR_WATER lv_color_hex(0x26c6da)
 #define COLOR_NIGHT lv_color_hex(0x05080c)
 #define COLOR_NIGHT_CARD lv_color_hex(0x111922)
 
@@ -444,7 +445,23 @@ static void build_card(void)
                 y += 32;
             }
             energy_row(y, COLOR_GRID, tr(STR_GRID), grid, most);
-            energy_row(y + 32, COLOR_BATTERY, tr(STR_BATTERY), battery, most);
+            y += 32;
+            if (!isnan(battery)) {
+                energy_row(y, COLOR_BATTERY, tr(STR_BATTERY), battery, most);
+                y += 32;
+            }
+            /* Water is not energy, so it has no bar to compare: a dot in its
+             * colour, and today's amount. */
+            char water[24];
+            if (page_energy_water(water, sizeof(water))) {
+                lv_obj_t *dot = ui_box(card_box, 0, y + 6, 8, 8);
+                lv_obj_set_style_radius(dot, 4, 0);
+                lv_obj_set_style_bg_color(dot, COLOR_WATER, 0);
+                lv_obj_set_style_bg_opa(dot, LV_OPA_COVER, 0);
+                snprintf(value, sizeof(value), "%s %s", tr(STR_WATER), water);
+                lv_obj_set_pos(text(card_box, value, &lv_font_montserrat_16, UI_COLOR_TEXT), 164,
+                               y);
+            }
         }
         break;
     }

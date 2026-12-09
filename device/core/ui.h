@@ -94,6 +94,8 @@ bool page_music_now_playing(const char **title, const char **artist, const char 
 bool page_music_playing_here(void);
 bool page_car_summary(double *level, bool *charging, double *finish_at);
 bool page_energy_summary(double *used, double *solar, double *grid, double *battery);
+/* Today's water, with its unit ("312 L"), if the hub sends a water meter. */
+bool page_energy_water(char *dest, size_t size);
 const char *notify_latest_unread(void);
 
 /* Leave a page out of the swipe order while it has nothing to show. */

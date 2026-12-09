@@ -588,3 +588,12 @@ bool page_energy_summary(double *used, double *solar, double *grid, double *batt
     *battery = today.has_battery ? today.battery_out_kwh : NAN;
     return true;
 }
+
+bool page_energy_water(char *dest, size_t size)
+{
+    if (!today.available || !water.present) {
+        return false;
+    }
+    format_meter(dest, size, &water);
+    return true;
+}
