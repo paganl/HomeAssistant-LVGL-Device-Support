@@ -90,6 +90,8 @@ async def _setup_panel(hass: HomeAssistant, entry: MockConfigEntry) -> tuple[str
         entity_reg.async_update_entity(
             created.entity_id, area_id=area.id if area else None, labels=labels
         )
+    # A light group can hide its members; a labelled one is offered all the same.
+    entity_reg.async_update_entity(KITCHEN, hidden_by=er.RegistryEntryHider.INTEGRATION)
     hidden = entity_reg.async_get_or_create(
         "light",
         "test",

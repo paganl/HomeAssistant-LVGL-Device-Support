@@ -128,10 +128,11 @@ def resolve(
         if (
             entry.domain not in (LIGHT_DOMAIN, SCENE_DOMAIN)
             or entry.disabled_by is not None
-            or entry.hidden_by is not None
             or entry.entity_category is not None
         ):
             continue
+        # A hidden light is still offered: a light group can hide its
+        # members, and the label is the choice that counts here.
         targets: list[Room] = []
         if favourite_ids and entry.entity_id in favourite_ids:
             targets.append(favourites)
