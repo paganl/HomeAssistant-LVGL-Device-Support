@@ -515,7 +515,12 @@ static void build_now(int width, int height)
         lv_obj_center(label(root, tr(STR_NO_PLAYERS), &lv_font_montserrat_20, UI_COLOR_MUTED));
         return;
     }
-    const int margin = 16, art = 300, card_h = height - 8;
+    /* A narrow screen, such as a 320 x 480 ESP32 panel, has one column: the
+     * player and Browse at the top, a strip with the equaliser, then what is
+     * playing and the controls. There is no room for the disc. */
+    const bool small = width < 480;
+    const int margin = 16, art = small ? width - 2 * margin : 300, card_h = height - 8;
+    const int strip_y = 8 + 54, strip_h = 78;
 
     /* With a cover in hand it is the backdrop of the whole page, and the
      * equaliser stands on it. Without one a card stands in for it: a disc,
@@ -527,10 +532,17 @@ static void build_now(int width, int height)
         lv_image_set_src(backdrop, &backdrop_image);
         lv_obj_set_pos(backdrop, 0, 0);
     }
-    lv_obj_t *card = box(root, margin, 8, art, card_h);
+    lv_obj_t *card = small ? box(root, margin, strip_y, art, strip_h)
+                           : box(root, margin, 8, art, card_h);
     disc_icon = spinner = NULL;
     if (cover) {
         eq_max = EQ_MAX;
+    } else if (small) {
+        lv_obj_set_style_radius(card, 16, 0);
+        lv_obj_set_style_bg_color(card, UI_COLOR_CARD, 0);
+        lv_obj_set_style_bg_grad_color(card, lv_color_hex(0x2c2052), 0);
+        lv_obj_set_style_bg_grad_dir(card, LV_GRAD_DIR_VER, 0);
+        lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
     } else {
         lv_obj_set_style_radius(card, 16, 0);
         lv_obj_set_style_bg_color(card, UI_COLOR_CARD, 0);
@@ -565,6 +577,9 @@ static void build_now(int width, int height)
         lv_obj_set_style_arc_color(spinner, COLOR_VIOLET, LV_PART_INDICATOR);
         eq_max = EQ_MAX;
     }
+    if (small) {
+        eq_max = strip_h - 20;
+    }
     if (eq_max < EQ_REST + 8) {
         eq_max = EQ_REST + 8;
     }
@@ -579,11 +594,11 @@ static void build_now(int width, int height)
         lv_obj_set_style_bg_color(bar, spectrum(i, EQ_BARS), 0);
         lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, 0);
         lv_obj_align(bar, LV_ALIGN_BOTTOM_LEFT, (art - bars_width) / 2 + i * (bar_width + bar_gap),
-                     -30);
+                     small ? -10 : -30);
         eq_bars[i] = bar;
     }
 
-    int x = margin + art + 20, w = width - x - margin;
+    int x = small ? margin : margin + art + 20, w = width - x - margin;
     lv_obj_t *side = box(root, x, 8, w, card_h);
 
     char text[80];
@@ -598,7 +613,7 @@ static void build_now(int width, int height)
     lv_obj_t *picker = button(side, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44, UI_COLOR_CARD,
                               open_view, VIEW_PLAYERS);
     lv_obj_set_style_pad_hor(picker, 18, 0);
-    lv_obj_set_style_max_width(picker, w - 150, 0);
+    lv_obj_set_style_max_width(picker, small ? w - 136 : w - 150, 0);
     lv_obj_align(picker, LV_ALIGN_TOP_LEFT, 0, 0);
 
     snprintf(text, sizeof(text), LV_SYMBOL_LIST "  %s", tr(STR_BROWSE));
@@ -610,29 +625,41 @@ static void build_now(int width, int height)
     lv_obj_set_style_text_color(lv_obj_get_child(browse, 0), UI_COLOR_ACCENT, 0);
     lv_obj_align(browse, LV_ALIGN_TOP_RIGHT, 0, 0);
 
-    title_label = line_label(side, &lv_font_montserrat_28, UI_COLOR_TEXT, 0, 64, w);
+    /* Where things stand down the side: lower on a small screen, under the
+     * strip, and closer together. */
+    const int title_y = small ? 144 : 64, artist_y = small ? 172 : 104, album_y = 134;
+    const int progress_y = small ? 204 : 176, transport_y = small ? 236 : 218;
+    const int transport_h = small ? 88 : 104, side_button = small ? 56 : 64;
+    const int play_size = small ? 72 : 84, spread = small ? 92 : 104;
+    title_label = line_label(side, small ? &lv_font_montserrat_20 : &lv_font_montserrat_28,
+                             UI_COLOR_TEXT, 0, title_y, w);
     lv_label_set_long_mode(title_label, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-    artist_label = line_label(side, &lv_font_montserrat_20, lv_color_hex(0xb9a6ff), 0, 104, w);
-    album_label = line_label(side, &lv_font_montserrat_16, UI_COLOR_MUTED, 0, 134, w);
+    artist_label = line_label(side, small ? &lv_font_montserrat_16 : &lv_font_montserrat_20,
+                              lv_color_hex(0xb9a6ff), 0, artist_y, w);
+    album_label = line_label(side, &lv_font_montserrat_16, UI_COLOR_MUTED, 0, album_y, w);
+    if (small) {
+        lv_obj_set_height(artist_label, lv_font_get_line_height(&lv_font_montserrat_16));
+        lv_obj_set_hidden(album_label, true);
+    }
 
     progress_bar = lv_bar_create(side);
     lv_obj_set_size(progress_bar, w, 8);
-    lv_obj_set_pos(progress_bar, 0, 176);
+    lv_obj_set_pos(progress_bar, 0, progress_y);
     lv_obj_set_style_bg_color(progress_bar, UI_COLOR_CARD, 0);
     lv_obj_set_style_bg_opa(progress_bar, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(progress_bar, UI_COLOR_ACCENT, LV_PART_INDICATOR);
     lv_obj_set_style_bg_grad_color(progress_bar, COLOR_VIOLET, LV_PART_INDICATOR);
     lv_obj_set_style_bg_grad_dir(progress_bar, LV_GRAD_DIR_HOR, LV_PART_INDICATOR);
     elapsed_label = label(side, "", &lv_font_montserrat_14, UI_COLOR_MUTED);
-    lv_obj_set_pos(elapsed_label, 0, 192);
+    lv_obj_set_pos(elapsed_label, 0, progress_y + 16);
     duration_label = label(side, "", &lv_font_montserrat_14, UI_COLOR_MUTED);
-    lv_obj_align(duration_label, LV_ALIGN_TOP_RIGHT, 0, 192);
+    lv_obj_align(duration_label, LV_ALIGN_TOP_RIGHT, 0, progress_y + 16);
 
-    lv_obj_t *transport = box(side, 0, 218, w, 104);
-    lv_obj_align(button(transport, LV_SYMBOL_PREV, &lv_font_montserrat_20, 64, 64, UI_COLOR_CARD,
-                        transport_clicked, 0),
-                 LV_ALIGN_CENTER, -104, 0);
-    play_button = button(transport, LV_SYMBOL_PLAY, &lv_font_montserrat_28, 84, 84,
+    lv_obj_t *transport = box(side, 0, transport_y, w, transport_h);
+    lv_obj_align(button(transport, LV_SYMBOL_PREV, &lv_font_montserrat_20, side_button, side_button,
+                        UI_COLOR_CARD, transport_clicked, 0),
+                 LV_ALIGN_CENTER, -spread, 0);
+    play_button = button(transport, LV_SYMBOL_PLAY, &lv_font_montserrat_28, play_size, play_size,
                          UI_COLOR_ACCENT, transport_clicked, 1);
     lv_obj_set_style_bg_grad_color(play_button, COLOR_VIOLET, 0);
     lv_obj_set_style_bg_grad_dir(play_button, LV_GRAD_DIR_VER, 0);
@@ -643,11 +670,11 @@ static void build_now(int width, int height)
     lv_obj_set_style_outline_opa(play_button, LV_OPA_TRANSP, 0);
     lv_obj_center(play_button);
     play_icon = lv_obj_get_child(play_button, 0);
-    lv_obj_align(button(transport, LV_SYMBOL_NEXT, &lv_font_montserrat_20, 64, 64, UI_COLOR_CARD,
-                        transport_clicked, 2),
-                 LV_ALIGN_CENTER, 104, 0);
+    lv_obj_align(button(transport, LV_SYMBOL_NEXT, &lv_font_montserrat_20, side_button, side_button,
+                        UI_COLOR_CARD, transport_clicked, 2),
+                 LV_ALIGN_CENTER, spread, 0);
 
-    lv_obj_t *volume = box(side, 0, card_h - 60, w, 52);
+    lv_obj_t *volume = box(side, 0, small ? card_h - 54 : card_h - 60, w, 52);
     lv_obj_t *mute = button(volume, LV_SYMBOL_VOLUME_MAX, &lv_font_montserrat_20, 52, 52,
                             UI_COLOR_CARD, mute_clicked, 0);
     lv_obj_align(mute, LV_ALIGN_LEFT_MID, 0, 0);
@@ -875,7 +902,10 @@ static void fill_results(void)
                                  result_clicked, i);
         lv_obj_set_height(row, 42);
         lv_obj_set_style_text_font(lv_obj_get_child(row, 1), &lv_font_montserrat_16, 0);
-        lv_obj_set_width(lv_obj_get_child(row, 1), lv_pct(72));
+        /* Less of the row for the name on a narrow screen, to keep it clear of
+         * the kind at the right. */
+        lv_obj_set_width(lv_obj_get_child(row, 1),
+                         lv_obj_get_width(root) < 480 ? lv_pct(56) : lv_pct(72));
         char kind[24];
         snprintf(kind, sizeof(kind), "kind_%s", result->kind);
         lv_obj_align(label(row, tr_key(kind), &lv_font_montserrat_14, UI_COLOR_MUTED),
@@ -1018,14 +1048,30 @@ static void build_search(int width, int height)
                         search_cleared, 0),
                  LV_ALIGN_TOP_RIGHT, -16, 8);
 
-    int x = 16;
+    /* On a narrow screen the row of filters scrolls sideways. */
+    const bool small = width < 480;
+    lv_obj_t *pills = root;
+    int x = 16, pill_y = 62;
+    if (small) {
+        pills = box(root, 0, 62, width, 30);
+        lv_obj_set_scrollable(pills, true);
+        lv_obj_set_scroll_dir(pills, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(pills, LV_SCROLLBAR_MODE_OFF);
+        pill_y = 0;
+    }
     for (int i = 0; i < FILTER_COUNT; i++) {
-        lv_obj_t *pill = button(root, tr(FILTERS[i].title), &lv_font_montserrat_14, LV_SIZE_CONTENT,
+        lv_obj_t *pill = button(pills, tr(FILTERS[i].title), &lv_font_montserrat_14, LV_SIZE_CONTENT,
                                 30, i == filter ? UI_COLOR_ACCENT : UI_COLOR_CARD, filter_clicked, i);
         lv_obj_set_style_pad_hor(pill, 13, 0);
-        lv_obj_set_pos(pill, x, 62);
+        lv_obj_set_pos(pill, x, pill_y);
         lv_obj_update_layout(pill);
+        if (small && i == filter) {
+            lv_obj_scroll_to_view(pill, LV_ANIM_OFF);
+        }
         x += lv_obj_get_width(pill) + 8;
+    }
+    if (small) {
+        box(pills, x - 8, 0, 16, 1);
     }
 
     int list_height = height - 98 - (keyboard_shown ? KEYBOARD_HEIGHT + 6 : 0);
@@ -1041,7 +1087,8 @@ static void build_search(int width, int height)
         lv_obj_set_align(keyboard, LV_ALIGN_TOP_LEFT);
         lv_obj_set_size(keyboard, width, KEYBOARD_HEIGHT);
         lv_obj_set_pos(keyboard, 0, height - KEYBOARD_HEIGHT);
-        lv_obj_set_style_text_font(keyboard, &lv_font_montserrat_20, 0);
+        lv_obj_set_style_text_font(keyboard,
+                                   small ? &lv_font_montserrat_16 : &lv_font_montserrat_20, 0);
         lv_obj_set_style_bg_color(keyboard, lv_color_hex(0x161d26), 0);
         lv_keyboard_set_textarea(keyboard, search_box);
         /* A finger sliding across the keys must not swipe to the next page. */
@@ -1086,15 +1133,34 @@ static void build_browse(int width, int height)
     lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
                         open_view, VIEW_NOW),
                  LV_ALIGN_TOP_LEFT, 16, 8);
-    int x = 80;
+    /* On a narrow screen the tabs do not fit beside the buttons: they get a
+     * row of their own, which scrolls sideways. */
+    const bool small = width < 480;
+    lv_obj_t *tabs = root;
+    int x = 80, tab_y = 8;
+    if (small) {
+        tabs = box(root, 0, 62, width, 48);
+        lv_obj_set_scrollable(tabs, true);
+        lv_obj_set_scroll_dir(tabs, LV_DIR_HOR);
+        lv_obj_set_scrollbar_mode(tabs, LV_SCROLLBAR_MODE_OFF);
+        x = 16;
+        tab_y = 0;
+    }
     for (int i = 0; i < TAB_COUNT; i++) {
         lv_obj_t *tab_button =
-            button(root, tr(TAB_TITLES[i]), &lv_font_montserrat_16, LV_SIZE_CONTENT, 48,
+            button(tabs, tr(TAB_TITLES[i]), &lv_font_montserrat_16, LV_SIZE_CONTENT, 48,
                    i == (int)tab ? UI_COLOR_ACCENT : UI_COLOR_CARD, tab_clicked, i);
         lv_obj_set_style_pad_hor(tab_button, 18, 0);
-        lv_obj_set_pos(tab_button, x, 8);
+        lv_obj_set_pos(tab_button, x, tab_y);
         lv_obj_update_layout(tab_button);
+        if (small && i == (int)tab) {
+            lv_obj_scroll_to_view(tab_button, LV_ANIM_OFF);
+        }
         x += lv_obj_get_width(tab_button) + 10;
+    }
+    if (small) {
+        /* Room to scroll the last tab clear of the edge. */
+        box(tabs, x - 10, 0, 16, 1);
     }
     lv_obj_align(button(root, ICON_SEARCH, &font_icons_20, 56, 48, UI_COLOR_CARD, open_view,
                         VIEW_SEARCH),
@@ -1105,6 +1171,10 @@ static void build_browse(int width, int height)
         return;
     }
     lv_obj_t *list = list_below_header(width, height);
+    if (small) {
+        lv_obj_set_y(list, 118);
+        lv_obj_set_height(list, height - 118);
+    }
     for (int i = 0; i < item_count[tab]; i++) {
         list_row(list, kind_symbol(items[tab][i].kind), items[tab][i].name, UI_COLOR_TEXT,
                  item_clicked, i);
@@ -1118,10 +1188,14 @@ static void build_players(int width, int height)
     lv_obj_align(button(root, LV_SYMBOL_LEFT, &lv_font_montserrat_20, 48, 48, UI_COLOR_CARD,
                         open_view, VIEW_NOW),
                  LV_ALIGN_TOP_LEFT, 16, 8);
-    lv_obj_set_pos(label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED), 80,
-                   20);
+    lv_obj_t *heading = label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED);
+    lv_obj_set_pos(heading, 80, 20);
     const player_t *shown = current();
     if (shown->available && (shown->can_group || group_size(shown) > 0)) {
+        if (width < 480) {
+            /* No room for the heading beside the button on a narrow screen. */
+            lv_obj_set_hidden(heading, true);
+        }
         char text[64];
         snprintf(text, sizeof(text), LV_SYMBOL_PLUS "  %s", tr(STR_GROUP_SPEAKERS));
         lv_obj_t *group = button(root, text, &lv_font_montserrat_16, LV_SIZE_CONTENT, 44,
@@ -1178,6 +1252,12 @@ static void build_group(int width, int height)
     lv_obj_set_width(title, width - 110);
     lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_set_pos(title, 80, 20);
+    if (width < 480) {
+        /* One line, cut short, on a narrow screen. */
+        lv_obj_set_style_text_font(title, &lv_font_montserrat_16, 0);
+        lv_obj_set_height(title, lv_font_get_line_height(&lv_font_montserrat_16));
+        lv_obj_set_y(title, 22);
+    }
     lv_obj_t *list = list_below_header(width, height);
 
     bool any = false;

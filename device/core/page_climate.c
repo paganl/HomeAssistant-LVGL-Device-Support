@@ -37,6 +37,9 @@ static char unit[8] = "\xC2\xB0"
                       "C";
 static char selected_key[16];
 static bool picker_open; /* the list of modes is showing */
+/* A narrow screen, such as a 320 x 480 ESP32 panel: the dial takes the full
+ * width and the other zones stand in a row under it. */
+static bool small;
 
 static void rebuild(void);
 
@@ -220,7 +223,7 @@ static void step_button(lv_obj_t *parent, const char *symbol, int direction, int
                         lv_color_t color)
 {
     lv_obj_t *button = lv_button_create(parent);
-    lv_obj_set_size(button, 68, 68);
+    lv_obj_set_size(button, small ? 60 : 68, small ? 60 : 68);
     lv_obj_set_pos(button, x, y);
     lv_obj_set_style_radius(button, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(button, lv_color_hex(0x2a3644), 0);
@@ -342,9 +345,10 @@ static void build_picker(const zone_t *zone, int width, int height)
     lv_obj_set_clickable(shade, true);
     lv_obj_add_event_cb(shade, picker_toggled, LV_EVENT_CLICKED, NULL);
 
-    const int columns = zone->mode_count > 4 ? 4 : zone->mode_count;
+    const int most = small ? 2 : 4;
+    const int columns = zone->mode_count > most ? most : zone->mode_count;
     const int rows = (zone->mode_count + columns - 1) / columns;
-    const int cell_w = 150, cell_h = 64, gap = 12, pad = 22;
+    const int cell_w = small ? 124 : 150, cell_h = small ? 56 : 64, gap = 12, pad = 22;
     int box_w = columns * cell_w + (columns - 1) * gap + 2 * pad;
     int box_h = 52 + rows * cell_h + (rows - 1) * gap + 2 * pad;
     lv_obj_t *box = card(shade, (width - box_w) / 2, (height - box_h) / 2, box_w, box_h);
@@ -378,10 +382,13 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
     dial = NULL;
     glow = NULL;
 
-    lv_obj_t *name = label(box, zone->name, &lv_font_montserrat_20, UI_COLOR_TEXT);
-    lv_obj_set_width(name, w - 260);
+    lv_obj_t *name = label(box, zone->name, small ? &lv_font_montserrat_16 : &lv_font_montserrat_20,
+                           UI_COLOR_TEXT);
+    lv_obj_set_width(name, small ? w - 190 : w - 260);
     lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
-    lv_obj_set_pos(name, 20, 18);
+    lv_obj_set_height(name, lv_font_get_line_height(small ? &lv_font_montserrat_16
+                                                          : &lv_font_montserrat_20));
+    lv_obj_set_pos(name, small ? 16 : 20, small ? 20 : 18);
     if (!zone->available) {
         lv_obj_center(label(box, tr(STR_UNAVAILABLE), &lv_font_montserrat_28, UI_COLOR_MUTED));
         target_label = NULL;
@@ -411,6 +418,11 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
         chip_right = -68;
     }
     mode_text(text, sizeof(text), zone);
+    if (small) {
+        /* No room for what the zone is doing as well: the ring's colour and
+         * its glow say that. */
+        snprintf(text, sizeof(text), "%s", tr_key(zone->mode));
+    }
     if (zone->mode_count > 1) {
         char with_arrow[80];
         snprintf(with_arrow, sizeof(with_arrow), "%s  " LV_SYMBOL_DOWN, text);
@@ -421,13 +433,28 @@ static void build_primary(const zone_t *zone, int x, int y, int w, int h)
         lv_obj_set_ext_click_area(mode, 8);
         lv_obj_add_event_cb(mode, picker_toggled, LV_EVENT_CLICKED, NULL);
         lv_obj_align(mode, LV_ALIGN_TOP_RIGHT, chip_right, 11);
+        if (small) {
+            /* The name gets what the mode leaves. */
+            lv_obj_update_layout(box);
+            lv_obj_set_width(name, lv_obj_get_x(mode) - 24);
+        }
     } else {
-        lv_obj_align(chip(box, text, color), LV_ALIGN_TOP_RIGHT, chip_right, 14);
+        lv_obj_t *mode = chip(box, text, color);
+        lv_obj_align(mode, LV_ALIGN_TOP_RIGHT, chip_right, 14);
+        if (small) {
+            lv_obj_update_layout(box);
+            lv_obj_set_width(name, lv_obj_get_x(mode) - 24);
+        }
     }
 
     /* The ring fills up to the target; a dot marks the temperature now. */
     int size = h - 96 > w - 150 ? w - 150 : h - 96;
-    int dial_x = (w - size) / 2, dial_y = 62;
+    if (small) {
+        /* Narrower than the card by enough to clear the buttons in its
+         * bottom corners. */
+        size = h - 136 > w - 112 ? w - 112 : h - 136;
+    }
+    int dial_x = (w - size) / 2, dial_y = small ? 58 : 62;
     int value = isnan(zone->target) ? 0 : (int)lround(fraction(zone, zone->target) * 1000);
     lv_obj_t *track = ring(box, dial_x, dial_y, size, RING, UI_COLOR_BG, LV_OPA_COVER, 1000);
     LV_UNUSED(track);
@@ -548,6 +575,41 @@ static void build_tile(int index, int x, int y, int w, int h)
     lv_obj_set_pos(target, ring_x, ring_y + size / 2 - 8);
 }
 
+/* A zone in the row under the dial on a small screen: its name, the
+ * temperature now, and a bar in the colour of what it is doing. */
+static void build_small_tile(int index, int x, int y, int w, int h)
+{
+    const zone_t *zone = &zones[index];
+    lv_obj_t *box = card(root, x, y, w, h);
+    lv_obj_set_style_pad_all(box, 0, 0);
+    lv_obj_set_clickable(box, true);
+    lv_obj_add_event_cb(box, tile_clicked, LV_EVENT_CLICKED, (void *)(intptr_t)index);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0x263240), LV_STATE_PRESSED);
+    lv_color_t color = zone->available ? action_color(zone) : UI_COLOR_MUTED;
+    bool active = zone->available && (strcmp(zone->action, "heating") == 0 ||
+                                      strcmp(zone->action, "cooling") == 0);
+    lv_obj_t *stripe = lv_obj_create(box);
+    lv_obj_remove_style_all(stripe);
+    lv_obj_set_size(stripe, w - 24, 4);
+    lv_obj_set_pos(stripe, 12, h - 14);
+    lv_obj_set_style_radius(stripe, 2, 0);
+    lv_obj_set_style_bg_color(stripe, color, 0);
+    lv_obj_set_style_bg_opa(stripe, active ? LV_OPA_COVER : LV_OPA_40, 0);
+
+    lv_obj_t *name = label(box, zone->name, &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_set_width(name, w - 20);
+    lv_label_set_long_mode(name, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(name, lv_font_get_line_height(&lv_font_montserrat_14));
+    lv_obj_set_pos(name, 10, 10);
+    char text[16];
+    if (zone->available) {
+        format_temp(text, sizeof(text), zone->current);
+    } else {
+        snprintf(text, sizeof(text), "--");
+    }
+    lv_obj_set_pos(label(box, text, &lv_font_montserrat_20, UI_COLOR_TEXT), 10, 32);
+}
+
 static void rebuild(void)
 {
     lv_obj_clean(root);
@@ -561,9 +623,25 @@ static void rebuild(void)
     const int margin = 16, gap = 12;
     int width = lv_obj_get_width(root), height = lv_obj_get_height(root) - 24;
     int others = zone_count - 1, chosen = selected();
+    small = width < 480;
+    if (small) {
+        const int tile_h = 76;
+        int primary_h = others > 0 ? height - 8 - gap - tile_h : height - 8;
+        build_primary(&zones[chosen], margin, 8, width - 2 * margin, primary_h);
+        int tile_w = others > 0 ? (width - 2 * margin - (others - 1) * 8) / others : 0;
+        int column = 0;
+        for (int i = 0; i < zone_count; i++) {
+            if (i != chosen) {
+                build_small_tile(i, margin + column++ * (tile_w + 8), 8 + primary_h + gap, tile_w,
+                                 tile_h);
+            }
+        }
+    }
     int primary_w = others > 0 ? (width - 2 * margin - gap) * 60 / 100 : width - 2 * margin;
-    build_primary(&zones[chosen], margin, 8, primary_w, height - 8);
-    if (others > 0) {
+    if (!small) {
+        build_primary(&zones[chosen], margin, 8, primary_w, height - 8);
+    }
+    if (others > 0 && !small) {
         int tile_x = margin + primary_w + gap;
         int tile_w = width - tile_x - margin;
         int tile_h = (height - 8 - gap * 2) / 3;

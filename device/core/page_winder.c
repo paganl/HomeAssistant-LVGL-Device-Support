@@ -94,6 +94,111 @@ static void status_text(char *dest, size_t size)
     snprintf(dest, size, "%s", strcmp(translated, key) == 0 ? winder.status : translated);
 }
 
+/* One column, for a narrow screen such as a 320 x 480 ESP32 panel: today's
+ * turns across the top, the cycle and its timing side by side under them,
+ * and the buttons at the bottom. The schedule is left out for room. */
+static void rebuild_small(int width, int height)
+{
+    const int margin = 16, gap = 10, pad = 14;
+    const int full = width - 2 * margin, half = (full - gap) / 2;
+    int buttons_h = (winder.can_start || winder.can_stop) ? 52 + gap : 0;
+    int today_h = 216, lower_y = 8 + today_h + gap;
+    int lower_h = height - lower_y - buttons_h;
+    char text[48], count[16];
+
+    lv_obj_t *today = card(margin, 8, full, today_h);
+    lv_obj_set_style_pad_all(today, pad, 0);
+    lv_obj_t *heading = ui_label(today, tr(STR_TURNS_TODAY), &lv_font_montserrat_16, UI_COLOR_MUTED);
+    lv_obj_set_width(heading, full - 2 * pad);
+    lv_label_set_long_mode(heading, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(heading, lv_font_get_line_height(&lv_font_montserrat_16));
+    lv_obj_set_pos(heading, 0, 2);
+    if (winder.status[0] != '\0') {
+        status_text(text, sizeof(text));
+        lv_obj_t *chip = ui_box(today, 0, 0, LV_SIZE_CONTENT, 26);
+        lv_obj_set_style_radius(chip, 13, 0);
+        lv_obj_set_style_bg_color(chip, winder.running ? COLOR_GOOD : UI_COLOR_MUTED, 0);
+        lv_obj_set_style_bg_opa(chip, LV_OPA_20, 0);
+        lv_obj_set_style_pad_hor(chip, 12, 0);
+        lv_obj_align(chip, LV_ALIGN_TOP_RIGHT, 0, -2);
+        lv_obj_center(ui_label(chip, text, &lv_font_montserrat_14,
+                               winder.running ? COLOR_GOOD : UI_COLOR_MUTED));
+        /* The heading gets what the status leaves. */
+        lv_obj_update_layout(today);
+        lv_obj_set_width(heading, lv_obj_get_x(chip) - 8);
+    }
+    format_count(count, sizeof(count), winder.turns_today);
+    lv_obj_t *big = ui_label(today, count, &lv_font_montserrat_48, UI_COLOR_TEXT);
+    lv_obj_set_pos(big, 0, 28);
+    lv_obj_update_layout(big);
+    format_count(count, sizeof(count), winder.turns_target);
+    snprintf(text, sizeof(text), "/ %s", count);
+    lv_obj_set_pos(ui_label(today, text, &lv_font_montserrat_16, UI_COLOR_MUTED),
+                   lv_obj_get_width(big) + 8, 56);
+    int share = percent(winder.turns_today, winder.turns_target);
+    snprintf(text, sizeof(text), "%d%%", share);
+    lv_obj_align(ui_label(today, text, &lv_font_montserrat_20, COLOR_TOTAL), LV_ALIGN_TOP_RIGHT, 0,
+                 52);
+    progress(today, 90, 10, share, COLOR_TOTAL);
+    turn_row(today, 114, tr(STR_CLOCKWISE), winder.turns_cw, COLOR_CW);
+    turn_row(today, 152, tr(STR_COUNTER_CLOCKWISE), winder.turns_ccw, COLOR_CCW);
+
+    lv_obj_t *cycle = card(margin, lower_y, half, lower_h);
+    lv_obj_set_style_pad_all(cycle, pad, 0);
+    lv_obj_t *title = ui_label(cycle, tr(STR_CURRENT_CYCLE), &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_set_width(title, half - 2 * pad);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(title, lv_font_get_line_height(&lv_font_montserrat_14));
+    format_count(count, sizeof(count), winder.cycle_turns);
+    lv_obj_t *done = ui_label(cycle, count, &lv_font_montserrat_28, COLOR_GOOD);
+    lv_obj_set_pos(done, 0, 24);
+    lv_obj_update_layout(done);
+    format_count(count, sizeof(count), winder.cycle_target);
+    snprintf(text, sizeof(text), "/ %s", count);
+    lv_obj_set_pos(ui_label(cycle, text, &lv_font_montserrat_16, UI_COLOR_MUTED),
+                   lv_obj_get_width(done) + 6, 34);
+    progress(cycle, lower_h - 2 * pad - 8, 8,
+             percent(winder.cycle_turns, winder.cycle_target), UI_COLOR_ACCENT);
+
+    lv_obj_t *timing = card(margin + half + gap, lower_y, half, lower_h);
+    lv_obj_set_style_pad_all(timing, pad, 0);
+    int line = (lower_h - 2 * pad) / 2;
+    lv_obj_t *next = ui_label(timing, tr(STR_NEXT_CYCLE), &lv_font_montserrat_14, UI_COLOR_MUTED);
+    lv_obj_set_width(next, half - 2 * pad);
+    lv_label_set_long_mode(next, LV_LABEL_LONG_MODE_DOTS);
+    lv_obj_set_height(next, lv_font_get_line_height(&lv_font_montserrat_14));
+    if (isnan(winder.next_cycle)) {
+        snprintf(text, sizeof(text), "--");
+    } else {
+        snprintf(text, sizeof(text), "%.1f min", winder.next_cycle);
+    }
+    lv_obj_set_pos(ui_label(timing, text, &lv_font_montserrat_16, UI_COLOR_TEXT), 0, 18);
+    lv_obj_set_pos(ui_label(timing, tr(STR_INTERVAL), &lv_font_montserrat_14, UI_COLOR_MUTED), 0,
+                   line + 2);
+    if (isnan(winder.interval)) {
+        snprintf(text, sizeof(text), "--");
+    } else {
+        snprintf(text, sizeof(text), "%.1f min", winder.interval);
+    }
+    lv_obj_set_pos(ui_label(timing, text, &lv_font_montserrat_16, UI_COLOR_TEXT), 0, line + 20);
+
+    int button_w = winder.can_start && winder.can_stop ? half : full;
+    if (winder.can_start) {
+        snprintf(text, sizeof(text), LV_SYMBOL_PLAY "  %s", tr(STR_START));
+        lv_obj_t *start = ui_button(root, text, &lv_font_montserrat_16, button_w, 52, COLOR_GOOD,
+                                    action_clicked, 1);
+        lv_obj_set_style_radius(start, 16, 0);
+        lv_obj_set_pos(start, margin, height - 52);
+    }
+    if (winder.can_stop) {
+        snprintf(text, sizeof(text), LV_SYMBOL_STOP "  %s", tr(STR_STOP));
+        lv_obj_t *stop = ui_button(root, text, &lv_font_montserrat_16, button_w, 52, COLOR_STOP,
+                                   action_clicked, 0);
+        lv_obj_set_style_radius(stop, 16, 0);
+        lv_obj_set_pos(stop, winder.can_start ? margin + half + gap : margin, height - 52);
+    }
+}
+
 static void rebuild(void)
 {
     lv_obj_clean(root);
@@ -103,6 +208,10 @@ static void rebuild(void)
         lv_obj_set_width(hint, width - 120);
         lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_center(hint);
+        return;
+    }
+    if (width < 480) {
+        rebuild_small(width, height);
         return;
     }
     const int margin = 16, gap = 12;
