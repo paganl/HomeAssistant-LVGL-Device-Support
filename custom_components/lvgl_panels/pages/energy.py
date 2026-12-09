@@ -48,6 +48,9 @@ class EnergySources:
     # Live power sensors. Grid: positive when importing. Battery: positive
     # when discharging.
     grid_power: list[str] = field(default_factory=list)
+    # Power returned to the grid, where a meter reports it apart, as a
+    # positive number: it is taken off the grid's power.
+    grid_power_export: list[str] = field(default_factory=list)
     solar_power: list[str] = field(default_factory=list)
     battery_power: list[str] = field(default_factory=list)
 
@@ -61,16 +64,29 @@ class EnergySources:
     @property
     def power_entities(self) -> list[str]:
         """Return every live power sensor."""
-        return [*self.grid_power, *self.solar_power, *self.battery_power]
+        return [
+            *self.grid_power,
+            *self.grid_power_export,
+            *self.solar_power,
+            *self.battery_power,
+        ]
 
 
-def sources_from_settings(config: dict[str, str]) -> EnergySources | None:
-    """Return sources chosen in the settings, or None to use the dashboard."""
+def sources_from_settings(config: dict[str, Any]) -> EnergySources | None:
+    """Return sources chosen in the settings, or None to use the dashboard.
+
+    Each role holds a list of sensors, which are added up: a meter with two
+    tariffs has two sensors for import and two for export. Settings saved
+    before roles took several sensors hold one entity ID.
+    """
     if not any(config.values()):
         return None
 
     def one(role: str) -> list[str]:
-        return [config[role]] if config.get(role) else []
+        value = config.get(role)
+        if isinstance(value, str):
+            return [value]
+        return [item for item in value or [] if isinstance(item, str)]
 
     return EnergySources(
         grid_import=one("grid_import"),
@@ -81,6 +97,7 @@ def sources_from_settings(config: dict[str, str]) -> EnergySources | None:
         gas=one("gas"),
         water=one("water"),
         grid_power=one("grid_power"),
+        grid_power_export=one("grid_power_export"),
         solar_power=one("solar_power"),
         battery_power=one("battery_power"),
     )
@@ -99,22 +116,53 @@ async def async_load_sources(hass: HomeAssistant) -> EnergySources:
     for source in (manager.data or {}).get("energy_sources", []):
         kind = source.get("type")
         if kind == "grid":
+            # Home Assistant now keeps one grid source for each meter (a
+            # tariff, say), with its import, export and power on the source
+            # itself. Older versions kept one source holding lists.
+            if source.get("stat_energy_from"):
+                sources.grid_import.append(source["stat_energy_from"])
+            if source.get("stat_energy_to"):
+                sources.grid_export.append(source["stat_energy_to"])
+            if source.get("stat_rate"):
+                sources.grid_power.append(source["stat_rate"])
             sources.grid_import += [
-                f["stat_energy_from"] for f in source.get("flow_from", [])
+                f["stat_energy_from"]
+                for f in source.get("flow_from", [])
+                if f.get("stat_energy_from")
             ]
             sources.grid_export += [
-                f["stat_energy_to"] for f in source.get("flow_to", [])
+                f["stat_energy_to"]
+                for f in source.get("flow_to", [])
+                if f.get("stat_energy_to")
             ]
             sources.grid_power += [
                 p["stat_rate"] for p in source.get("power", []) if p.get("stat_rate")
             ]
         elif kind == "solar":
-            sources.solar.append(source["stat_energy_from"])
+            if source.get("stat_energy_from"):
+                sources.solar.append(source["stat_energy_from"])
             if source.get("stat_rate"):
                 sources.solar_power.append(source["stat_rate"])
         elif kind == "battery":
-            sources.battery_out.append(source["stat_energy_from"])
-            sources.battery_in.append(source["stat_energy_to"])
+            # A battery is measured in total, or for each direction.
+            sources.battery_out += [
+                source[key]
+                for key in (
+                    "stat_energy_from",
+                    "stat_energy_to_home",
+                    "stat_energy_to_grid",
+                )
+                if source.get(key)
+            ]
+            sources.battery_in += [
+                source[key]
+                for key in (
+                    "stat_energy_to",
+                    "stat_energy_from_grid",
+                    "stat_energy_from_solar",
+                )
+                if source.get(key)
+            ]
             if source.get("stat_rate"):
                 sources.battery_power.append(source["stat_rate"])
         elif kind in ("gas", "water") and source.get("stat_energy_from"):
@@ -272,6 +320,9 @@ def _watts(hass: HomeAssistant, entity_ids: list[str]) -> float | None:
 def build_live(hass: HomeAssistant, sources: EnergySources) -> dict[str, Any]:
     """Build live power in watts, where the Energy dashboard has power sensors."""
     grid = _watts(hass, sources.grid_power)
+    returned = _watts(hass, sources.grid_power_export)
+    if returned is not None:
+        grid = (grid or 0.0) - returned
     solar = _watts(hass, sources.solar_power)
     battery = _watts(hass, sources.battery_power)
     if grid is None and solar is None and battery is None:

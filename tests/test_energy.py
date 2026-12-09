@@ -230,12 +230,57 @@ async def test_sources_from_energy_dashboard(hass: HomeAssistant) -> None:
         "sensor.battery_power",
     ]
 
+    # Newer Home Assistant: one grid source for each meter, and a battery
+    # measured for each direction.
+    manager.data = {
+        "energy_sources": [
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.tariff_1",
+                "stat_energy_to": "sensor.returned_1",
+                "stat_rate": "sensor.grid_power",
+            },
+            {
+                "type": "grid",
+                "stat_energy_from": "sensor.tariff_2",
+                "stat_energy_to": "sensor.returned_2",
+            },
+            {"type": "grid", "stat_energy_from": None, "stat_energy_to": None},
+            {
+                "type": "battery",
+                "stat_energy_to_home": "sensor.battery_home",
+                "stat_energy_from_solar": "sensor.battery_solar",
+            },
+        ]
+    }
+    with patch(
+        "homeassistant.components.energy.data.async_get_manager",
+        AsyncMock(return_value=manager),
+    ):
+        sources = await energy.async_load_sources(hass)
+    assert sources.grid_import == ["sensor.tariff_1", "sensor.tariff_2"]
+    assert sources.grid_export == ["sensor.returned_1", "sensor.returned_2"]
+    assert sources.grid_power == ["sensor.grid_power"]
+    assert sources.battery_out == ["sensor.battery_home"]
+    assert sources.battery_in == ["sensor.battery_solar"]
+
     manager.data = None
     with patch(
         "homeassistant.components.energy.data.async_get_manager",
         AsyncMock(return_value=manager),
     ):
         assert not (await energy.async_load_sources(hass)).configured
+
+
+def test_settings_saved_as_one_sensor() -> None:
+    """Settings from before roles took several sensors still work."""
+    sources = energy.sources_from_settings(
+        {"grid_import": "sensor.old", "gas": ["sensor.gas_1", "sensor.gas_2"]}
+    )
+    assert sources is not None
+    assert sources.grid_import == ["sensor.old"]
+    assert sources.gas == ["sensor.gas_1", "sensor.gas_2"]
+    assert energy.sources_from_settings({}) is None
 
 
 async def test_change_today_reads_statistics(hass: HomeAssistant) -> None:

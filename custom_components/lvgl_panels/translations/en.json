@@ -93,7 +93,7 @@
       },
       "energy": {
         "title": "Energy",
-        "description": "Leave every field empty to use Home Assistant's Energy dashboard. Fill any field to use only the sensors chosen here.",
+        "description": "Leave every field empty to use Home Assistant's Energy dashboard. Fill any field to use only the sensors chosen here. A field takes several sensors, which are added up: for a meter with two tariffs, choose both.",
         "data": {
           "grid_import": "Grid import (energy)",
           "grid_export": "Grid export (energy)",
@@ -101,16 +101,18 @@
           "battery_in": "Battery charged (energy)",
           "battery_out": "Battery discharged (energy)",
           "grid_power": "Grid power (live)",
+          "grid_power_export": "Grid power returned (live)",
           "solar_power": "Solar power (live)",
           "battery_power": "Battery power (live)",
           "gas": "Gas used (meter)",
           "water": "Water used (meter)"
         },
         "data_description": {
-          "grid_power": "Positive when importing, negative when exporting.",
+          "grid_power": "Positive when importing, negative when exporting. For a meter that reports power used and power returned apart, choose the power used here and the power returned below.",
           "battery_power": "Positive when discharging, negative when charging.",
           "gas": "A total that only goes up, in an energy unit (kWh) or a volume (m³, ft³).",
-          "water": "A total that only goes up, in a volume (L, m³, gal)."
+          "water": "A total that only goes up, in a volume (L, m³, gal).",
+          "grid_power_export": "Only for a meter that reports returned power apart, as a positive number. It is taken off the grid power."
         }
       },
       "car": {

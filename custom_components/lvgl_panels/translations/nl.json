@@ -93,7 +93,7 @@
       },
       "energy": {
         "title": "Energie",
-        "description": "Laat alle velden leeg om het Energiedashboard van Home Assistant te gebruiken. Vul een veld in om alleen de hier gekozen sensoren te gebruiken.",
+        "description": "Laat elk veld leeg om het Energie-dashboard van Home Assistant te gebruiken. Vul een veld in om alleen de hier gekozen sensoren te gebruiken. Een veld kan meerdere sensoren bevatten, die worden opgeteld: kies voor een meter met twee tarieven beide.",
         "data": {
           "grid_import": "Afname van het net (energie)",
           "grid_export": "Teruglevering aan het net (energie)",
@@ -101,16 +101,18 @@
           "battery_in": "Batterij geladen (energie)",
           "battery_out": "Batterij ontladen (energie)",
           "grid_power": "Vermogen net (actueel)",
+          "grid_power_export": "Teruggeleverd vermogen (live)",
           "solar_power": "Vermogen zon (actueel)",
           "battery_power": "Vermogen batterij (actueel)",
           "gas": "Gasverbruik (meter)",
           "water": "Waterverbruik (meter)"
         },
         "data_description": {
-          "grid_power": "Positief bij afname, negatief bij teruglevering.",
+          "grid_power": "Positief bij afname, negatief bij teruglevering. Kies voor een meter die verbruikt en teruggeleverd vermogen apart meldt hier het verbruikte vermogen en hieronder het teruggeleverde.",
           "battery_power": "Positief bij ontladen, negatief bij laden.",
           "gas": "Een totaal dat alleen oploopt, in een energie-eenheid (kWh) of een volume (m³, ft³).",
-          "water": "Een totaal dat alleen oploopt, in een volume (L, m³, gal)."
+          "water": "Een totaal dat alleen oploopt, in een volume (L, m³, gal).",
+          "grid_power_export": "Alleen voor een meter die teruggeleverd vermogen apart meldt, als positief getal. Het wordt van het netvermogen afgetrokken."
         }
       },
       "car": {
