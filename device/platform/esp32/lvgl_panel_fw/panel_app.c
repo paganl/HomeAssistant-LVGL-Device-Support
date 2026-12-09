@@ -81,7 +81,11 @@ static void ui_task(void *argument)
 
 void panel_app_start(const panel_app_config_t *config)
 {
-    xTaskCreate(ui_task, "panel_ui", UI_STACK_BYTES, (void *)config, 2, NULL);
+    /* On the first core, at the lowest priority that still runs. ESPHome's own
+     * loop, which serves updates over the air, the dashboard and the logs,
+     * runs on the second core: the UI redraws for long stretches and must
+     * never take that core from it. */
+    xTaskCreatePinnedToCore(ui_task, "panel_ui", UI_STACK_BYTES, (void *)config, 1, NULL, 0);
 }
 
 void panel_app_network_up(void)
