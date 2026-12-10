@@ -260,7 +260,7 @@ Six swipeable pages sit inside a common frame. Each page reads one or two topics
 | Page | Fields per item |
 | --- | --- |
 | Climate | `zones[]`: `key`, `name`, `current`, `target`, `min`, `max`, `step`, `mode`, `modes[]`, `action`, `preset`, `presets[]`, `humidity`, `available` |
-| Music | player state: `state`, `title`, `artist`, `album`, `art_url`, `position`, `position_at`, `duration`, `volume`, `muted`, `available`; library: `favourites[]`, `playlists[]`, `radio[]`, each item `key`, `name`, `kind`, `provider`, `art_url` |
+| Music | player state: `state`, `title`, `artist`, `album`, `art_url`, `position`, `position_at`, `duration`, `volume`, `muted`, `available`, `can_group`, `group[]`, `leader`, `joinable[]` (the players Music Assistant lets it take into its group; its own groups are never among them); library: `favourites[]`, `playlists[]`, `radio[]`, each item `key`, `name`, `kind`, `provider`, `art_url` |
 | Lights | `lights[]`: `key`, `name`, `on`, `brightness`, `color_temp`, `hs`, `supports[]`, `available`; `scenes[]`: `key`, `name` |
 | Energy | live: `grid_w`, `solar_w`, `battery_w`, `battery_pct`, `home_w`; today: `import_kwh`, `export_kwh`, `solar_kwh`, `consumption_kwh` |
 | EV | `soc_pct`, `range_km`, `plugged`, `charging`, `status`, `power_w`, `limit_pct`, `finish_at`, `available` |

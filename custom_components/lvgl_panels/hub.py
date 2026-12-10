@@ -585,9 +585,13 @@ class PanelHub:
         @callback
         def player_changed(event: Event[Any]) -> None:
             entity_id = event.data["entity_id"]
-            self._schedule(
-                f"player:{entity_id}", lambda: self._publish_player(entity_id)
-            )
+            # Which players another can take into its group depends on what
+            # each of them is doing, so every player is looked at again. Only
+            # those whose state differs are published.
+            for other in self._shared_players:
+                self._schedule(
+                    f"player:{other}", lambda eid=other: self._publish_player(eid)
+                )
             # A renamed player changes the list each panel shows.
             for panel_id, players in self._players.items():
                 if entity_id in players:
@@ -714,7 +718,10 @@ class PanelHub:
         await self._publish_if_changed(
             self.topics.shared_player(opaque_key(entity_id)),
             music.build_player(
-                self.hass, entity_id, self.library.requested.get(entity_id)
+                self.hass,
+                entity_id,
+                self.library.requested.get(entity_id),
+                sorted(self._shared_players),
             ),
         )
 

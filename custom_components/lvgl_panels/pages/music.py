@@ -82,6 +82,10 @@ ACTION_SET_VOLUME = "set_volume"
 ACTION_MUTE = "mute"
 ACTION_JOIN = "join"
 ACTION_UNJOIN = "unjoin"
+# Music Assistant marks its own groups (sync groups, universal groups) with
+# this attribute. A group is a player to choose, not one to add to a group.
+ATTR_MASS_PLAYER_TYPE = "mass_player_type"
+MASS_PLAYER_TYPE_GROUP = "group"
 SIMPLE_ACTIONS = {
     "play": SERVICE_MEDIA_PLAY,
     "pause": SERVICE_MEDIA_PAUSE,
@@ -141,13 +145,17 @@ def build_panel(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, Any]:
 
 
 def build_player(
-    hass: HomeAssistant, entity_id: str, requested: str | None = None
+    hass: HomeAssistant,
+    entity_id: str,
+    requested: str | None = None,
+    others: list[str] | None = None,
 ) -> dict[str, Any]:
     """Build the shared state of one player.
 
     Radio streams often report no title. While something is playing without
     one, the station's name is used, or else the name of the item last
     started from a panel. A player that is buffering counts as playing.
+    `others` are the players that could be added to this one's group.
     """
     state = hass.states.get(entity_id)
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -171,6 +179,9 @@ def build_player(
         "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
         "image": _image_url(hass, entity_id, attrs) if active else None,
         "can_group": _can_group(state),
+        "joinable": [
+            opaque_key(other) for other in joinable(hass, entity_id, others or [])
+        ],
         "group": [opaque_key(member) for member in _group_of(state)],
         "leader": _leader_key(state),
     }
@@ -180,6 +191,79 @@ def _can_group(state: Any) -> bool:
     """Return whether a player can play in step with others."""
     features = state.attributes.get(ATTR_SUPPORTED_FEATURES) or 0
     return bool(features & MediaPlayerEntityFeature.GROUPING)
+
+
+def _is_group(state: Any) -> bool:
+    """Return whether a player is one of Music Assistant's own groups."""
+    return state.attributes.get(ATTR_MASS_PLAYER_TYPE) == MASS_PLAYER_TYPE_GROUP
+
+
+def _mass_can_group_with(hass: HomeAssistant, entity_id: str) -> set[str] | None:
+    """Return the players Music Assistant lets this one group with.
+
+    Music Assistant knows which players can play in step: those of one
+    make, or that share an audio protocol. Home Assistant only says whether
+    a player can lead a group at all. None is returned when Music Assistant
+    cannot be asked, for a player of another integration for one.
+    """
+    registry = er.async_get(hass)
+    entry = registry.async_get(entity_id)
+    if entry is None or entry.platform != MUSIC_ASSISTANT_DOMAIN:
+        return None
+    for config_entry in hass.config_entries.async_entries(MUSIC_ASSISTANT_DOMAIN):
+        if config_entry.entry_id != entry.config_entry_id:
+            continue
+        # Music Assistant's client is not ours: take nothing about it for
+        # granted, and fall back on what Home Assistant says.
+        try:
+            player = config_entry.runtime_data.mass.players.get(entry.unique_id)
+            allowed = player.can_group_with
+        except AttributeError:
+            return None
+        if not isinstance(allowed, (set, frozenset, list, tuple)):
+            return None
+        return {
+            other
+            for player_id in allowed
+            if isinstance(player_id, str)
+            and (
+                other := registry.async_get_entity_id(
+                    MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, player_id
+                )
+            )
+        }
+    return None
+
+
+def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str]:
+    """Return which of the other players can be added to this one's group.
+
+    The player must be able to lead a group. Music Assistant then says which
+    players can follow it. Where it cannot be asked, any player that can be
+    grouped itself is offered. One of Music Assistant's groups is never
+    offered: it is a player of its own.
+    """
+    state = hass.states.get(entity_id)
+    if (
+        state is None
+        or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+        or not _can_group(state)
+    ):
+        return []
+    allowed = _mass_can_group_with(hass, entity_id)
+    found = []
+    for other in others:
+        other_state = hass.states.get(other)
+        if (
+            other == entity_id
+            or other_state is None
+            or other_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
+            or _is_group(other_state)
+        ):
+            continue
+        if other in allowed if allowed is not None else _can_group(other_state):
+            found.append(other)
+    return found
 
 
 def _leader_key(state: Any) -> str | None:
@@ -454,14 +538,14 @@ async def async_handle_command(
         if action == ACTION_UNJOIN:
             service, data = SERVICE_UNJOIN, {ATTR_ENTITY_ID: other}
         else:
-            if not (_can_group(state) and _can_group(other_state)):
-                raise CommandError("unsupported")
             # A player that already follows another is not a leader: the
             # newcomer joins the group's leader, which is listed first.
             members = state.attributes.get(ATTR_GROUP_MEMBERS)
             leader = members[0] if _group_of(state) else entity_id
             if leader == other or hass.states.get(leader) is None:
                 leader = entity_id
+            if other not in joinable(hass, leader, [other]):
+                raise CommandError("unsupported")
             group = [
                 member for member in [entity_id, *_group_of(state)] if member != leader
             ]

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import json
+from types import SimpleNamespace
 
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -164,6 +165,7 @@ async def test_players_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -
         "muted": False,
         "image": None,
         "can_group": False,
+        "joinable": [],
         "group": [],
         "leader": None,
     }
@@ -626,6 +628,112 @@ async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> 
     assert len(join) == 1
 
 
+async def test_joinable_players_without_music_assistant(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Where Music Assistant cannot be asked, players that can be grouped are offered."""
+    await _setup_panel(hass, config_entry)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == []
+
+    hass.states.async_set(LOUNGE, "playing", PLAYING | {"supported_features": GROUPING})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    # The kitchen cannot be grouped itself.
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == []
+
+    # A change to the kitchen changes what the lounge can take into its group.
+    hass.states.async_set(
+        KITCHEN, "idle", {"friendly_name": "Kitchen", "supported_features": GROUPING}
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
+        opaque_key(KITCHEN)
+    ]
+
+    # One of Music Assistant's own groups is a player to choose, not to add.
+    hass.states.async_set(
+        KITCHEN,
+        "idle",
+        {
+            "friendly_name": "Kitchen",
+            "supported_features": GROUPING,
+            "mass_player_type": "group",
+        },
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == []
+
+
+class _MassPlayers:
+    """Stand-in for the players Music Assistant's client knows."""
+
+    def __init__(self, can_group_with: dict[str, set[str]]) -> None:
+        self.can_group_with = can_group_with
+
+    def get(self, player_id: str) -> SimpleNamespace | None:
+        if player_id not in self.can_group_with:
+            return None
+        return SimpleNamespace(can_group_with=self.can_group_with[player_id])
+
+
+async def test_music_assistant_says_who_can_join(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Music Assistant decides which players can follow one that leads."""
+    _add_music_assistant_entry(hass)
+    ma_entry = hass.config_entries.async_get_entry("ma1")
+    players = _MassPlayers({"lounge": {"kitchen", "gone"}, "kitchen": set()})
+    ma_entry.runtime_data = SimpleNamespace(mass=SimpleNamespace(players=players))
+    entity_reg = er.async_get(hass)
+    for name in ("kitchen", "lounge", "study"):
+        entity_reg.async_get_or_create(
+            "media_player",
+            "music_assistant",
+            name,
+            suggested_object_id=name,
+            config_entry=ma_entry,
+        )
+    hass.states.async_set(
+        "media_player.study",
+        "idle",
+        {"friendly_name": "Study", "supported_features": GROUPING},
+    )
+    await _setup_panel(hass, config_entry)
+    join = async_mock_service(hass, "media_player", "join")
+
+    # The lounge can lead. The kitchen can follow it without being able to
+    # lead a group itself; the study, which could lead one, cannot follow.
+    hass.states.async_set(LOUNGE, "playing", PLAYING | {"supported_features": GROUPING})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
+        opaque_key(KITCHEN)
+    ]
+    assert _published(mqtt_mock, _player_topic(KITCHEN))[-1]["joinable"] == []
+
+    assert (await _command(hass, mqtt_mock, action="join", value=opaque_key(KITCHEN)))[
+        "ok"
+    ]
+    assert join[0].data == {"entity_id": LOUNGE, "group_members": [KITCHEN]}
+
+    ack = await _command(
+        hass, mqtt_mock, action="join", value=opaque_key("media_player.study")
+    )
+    assert ack["ok"] is False and ack["error"] == "unsupported"
+
+    # Music Assistant's client is not as expected: fall back on the players
+    # that can be grouped themselves.
+    ma_entry.runtime_data = None
+    hass.states.async_set(LOUNGE, "paused", PLAYING | {"supported_features": GROUPING})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
+        opaque_key("media_player.study")
+    ]
+
+
 async def test_join_goes_to_the_leader(
     hass: HomeAssistant, mqtt_mock, config_entry
 ) -> None:
@@ -633,7 +741,11 @@ async def test_join_goes_to_the_leader(
     _add_music_assistant(hass)
     await _setup_panel(hass, config_entry)
     join = async_mock_service(hass, "media_player", "join")
-    hass.states.async_set("media_player.study", "playing", {"friendly_name": "Study"})
+    hass.states.async_set(
+        "media_player.study",
+        "playing",
+        {"friendly_name": "Study", "supported_features": GROUPING},
+    )
     hass.states.async_set(
         LOUNGE,
         "playing",
