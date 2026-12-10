@@ -66,6 +66,8 @@ static bool players_listed;
 static int selected;
 static bool followed; /* the player on show was chosen by following the music */
 static char pending_key[12]; /* a player being added to or taken out of the group */
+static lv_timer_t *pending_timer; /* gives up waiting for the group to change */
+#define PENDING_TIMEOUT_MS 8000
 static item_t items[TAB_COUNT][MAX_ITEMS];
 static int item_count[TAB_COUNT];
 
@@ -795,6 +797,20 @@ static bool group_possible(void)
     return false;
 }
 
+/* The hub accepted a change to the group, but no player reported one. Stop
+ * waiting, so that the list can be used again. */
+static void pending_expired(lv_timer_t *timer)
+{
+    (void)timer;
+    pending_timer = NULL;
+    if (pending_key[0] != '\0') {
+        pending_key[0] = '\0';
+        if (root != NULL && view == VIEW_GROUP) {
+            queue_rebuild();
+        }
+    }
+}
+
 /* Add a player to the group, or take it out. The tick changes when the hub
  * reports the new group, not before. */
 static void group_clicked(lv_event_t *event)
@@ -807,6 +823,11 @@ static void group_clicked(lv_event_t *event)
     char value[16];
     snprintf(value, sizeof(value), "\"%s\"", other->key);
     snprintf(pending_key, sizeof(pending_key), "%s", other->key);
+    if (pending_timer != NULL) {
+        lv_timer_delete(pending_timer);
+    }
+    pending_timer = lv_timer_create(pending_expired, PENDING_TIMEOUT_MS, NULL);
+    lv_timer_set_repeat_count(pending_timer, 1);
     followed = false;
     panel_send_command("music", together(leader, other) ? "unjoin" : "join", leader->key, value);
     queue_rebuild();
