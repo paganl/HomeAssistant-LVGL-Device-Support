@@ -18,6 +18,8 @@
 #define EQ_MAX 150
 #define EQ_REST 10
 
+#define MAX_JOINABLE 24
+
 typedef enum { VIEW_NOW, VIEW_BROWSE, VIEW_PLAYERS, VIEW_SEARCH, VIEW_GROUP } view_t;
 typedef enum { TAB_FAVOURITES, TAB_PLAYLISTS, TAB_RADIO, TAB_AUDIOBOOKS, TAB_COUNT } tab_t;
 typedef enum { PLAY_IDLE, PLAY_PAUSED, PLAY_PLAYING } play_state_t;
@@ -40,6 +42,11 @@ typedef struct {
     char group[MAX_PLAYERS][12]; /* the keys of those it plays in step with */
     int group_count;
     char leader[12]; /* the key of the player that leads its group, if another does */
+    /* The keys of the players the hub says can be added to its group. They
+     * may name players this panel does not offer. */
+    char joinable[MAX_JOINABLE][12];
+    int joinable_count;
+    bool joinable_known; /* false with an older hub, which does not say */
 } player_t;
 
 typedef struct {
@@ -757,6 +764,37 @@ static const player_t *group_leader(void)
     return player;
 }
 
+/* Whether a player can be added to the group a leader leads. The hub says
+ * which players can; an older hub only says whether each can be grouped. */
+static bool can_join(const player_t *leader, const player_t *other)
+{
+    if (leader == other || !leader->available || !other->available) {
+        return false;
+    }
+    if (!leader->joinable_known) {
+        return leader->can_group && other->can_group;
+    }
+    for (int i = 0; i < leader->joinable_count; i++) {
+        if (strcmp(leader->joinable[i], other->key) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* Whether the group of the player on show has members, or could have. */
+static bool group_possible(void)
+{
+    const player_t *leader = group_leader();
+    for (int i = 0; leader != NULL && i < player_count; i++) {
+        if (&players[i] != leader &&
+            (together(leader, &players[i]) || can_join(leader, &players[i]))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* Add a player to the group, or take it out. The tick changes when the hub
  * reports the new group, not before. */
 static void group_clicked(lv_event_t *event)
@@ -1191,7 +1229,8 @@ static void build_players(int width, int height)
     lv_obj_t *heading = label(root, tr(STR_CHOOSE_PLAYER), &lv_font_montserrat_20, UI_COLOR_MUTED);
     lv_obj_set_pos(heading, 80, 20);
     const player_t *shown = current();
-    if (shown->available && (shown->can_group || group_size(shown) > 0)) {
+    /* Only offered when there is a player to add or to take out. */
+    if (shown->available && group_possible()) {
         if (width < 480) {
             /* No room for the heading beside the button on a narrow screen. */
             lv_obj_set_hidden(heading, true);
@@ -1267,8 +1306,7 @@ static void build_group(int width, int height)
         for (int i = 0; i < player_count; i++) {
             const player_t *player = &players[i];
             bool in_group = together(leader, player);
-            bool offered = in_group || (leader->available && leader->can_group &&
-                                        player->available && player->can_group);
+            bool offered = in_group || can_join(leader, player);
             if (player == leader || !offered || in_group != (pass == 0)) {
                 continue;
             }
@@ -1483,6 +1521,16 @@ void page_music_set_player(const char *key, const cJSON *model)
         }
     }
     copy_string(player->leader, sizeof(player->leader), model, "leader");
+    const cJSON *joinable = cJSON_GetObjectItemCaseSensitive(model, "joinable");
+    player->joinable_known = cJSON_IsArray(joinable);
+    player->joinable_count = 0;
+    cJSON_ArrayForEach(member, joinable)
+    {
+        if (cJSON_IsString(member) && player->joinable_count < MAX_JOINABLE) {
+            snprintf(player->joinable[player->joinable_count++], sizeof(player->joinable[0]),
+                     "%s", member->valuestring);
+        }
+    }
     bool regrouped = group_size(player) != grouped_before;
     if (pending_key[0] != '\0' && (regrouped || strcmp(pending_key, player->key) == 0)) {
         pending_key[0] = '\0';

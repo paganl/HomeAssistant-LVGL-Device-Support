@@ -48,7 +48,7 @@ void panel_demo_load(const char *language)
     snprintf(player, sizeof(player),
              "{\"available\":true,\"state\":\"playing\",\"title\":\"Blue in Green\","
              "\"artist\":\"Miles Davis\",\"album\":\"Kind of Blue\",\"duration\":337,"
-             "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false,\"can_group\":true}",
+             "\"position\":94,\"position_at\":%ld,\"volume\":40,\"muted\":false,\"can_group\":true,\"joinable\":[\"p2\"]}",
              (long)time(NULL));
     panel_inject_shared("media/p1/state", player);
     char lights[256];
