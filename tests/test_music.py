@@ -666,6 +666,43 @@ async def test_joinable_players_without_music_assistant(
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == []
 
 
+async def test_music_assistant_group_is_not_a_member(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A group set up in Music Assistant is a player, not a member of a group."""
+    await _setup_panel(hass, config_entry)
+    unjoin = async_mock_service(hass, "media_player", "unjoin")
+    # The kitchen is one of Music Assistant's groups, with the lounge in it.
+    hass.states.async_set(
+        KITCHEN,
+        "idle",
+        {
+            "friendly_name": "Kitchen",
+            "supported_features": GROUPING,
+            "mass_player_type": "group",
+            "group_members": [LOUNGE],
+        },
+    )
+    hass.states.async_set(
+        LOUNGE,
+        "playing",
+        PLAYING | {"supported_features": GROUPING, "group_members": [KITCHEN, LOUNGE]},
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    group = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
+    assert group["group"] == []
+    assert group["can_group"] is False
+    assert group["joinable"] == []
+    lounge = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
+    assert lounge["group"] == []
+    assert lounge["leader"] is None
+
+    ack = await _command(hass, mqtt_mock, action="unjoin", value=opaque_key(KITCHEN))
+    assert ack["ok"] is False and ack["error"] == "unsupported"
+    assert not unjoin
+
+
 class _MassPlayers:
     """Stand-in for the players Music Assistant's client knows."""
 

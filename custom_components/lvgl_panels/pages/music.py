@@ -178,12 +178,12 @@ def build_player(
         "volume": round(volume * 100) if volume is not None else None,
         "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
         "image": _image_url(hass, entity_id, attrs) if active else None,
-        "can_group": _can_group(state),
+        "can_group": _can_group(state) and not _is_group(state),
         "joinable": [
             opaque_key(other) for other in joinable(hass, entity_id, others or [])
         ],
-        "group": [opaque_key(member) for member in _group_of(state)],
-        "leader": _leader_key(state),
+        "group": [opaque_key(member) for member in _group_of(hass, state)],
+        "leader": _leader_key(hass, state),
     }
 
 
@@ -238,7 +238,8 @@ def _mass_can_group_with(hass: HomeAssistant, entity_id: str) -> set[str] | None
 def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str]:
     """Return which of the other players can be added to this one's group.
 
-    The player must be able to lead a group. Music Assistant then says which
+    The player must be able to lead a group, and not be one of Music
+    Assistant's own groups. Music Assistant then says which
     players can follow it. Where it cannot be asked, any player that can be
     grouped itself is offered. One of Music Assistant's groups is never
     offered: it is a player of its own.
@@ -248,6 +249,7 @@ def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str
         state is None
         or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
         or not _can_group(state)
+        or _is_group(state)
     ):
         return []
     allowed = _mass_can_group_with(hass, entity_id)
@@ -266,23 +268,36 @@ def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str
     return found
 
 
-def _leader_key(state: Any) -> str | None:
-    """Return the key of the player that leads this one's group, if another does."""
+def _leader(hass: HomeAssistant, state: Any) -> str | None:
+    """Return the player that leads this one's group, if another does."""
     members = state.attributes.get(ATTR_GROUP_MEMBERS)
-    if not _group_of(state) or members[0] == state.entity_id:
+    if not _group_of(hass, state) or members[0] == state.entity_id:
         return None
-    return opaque_key(members[0]) if isinstance(members[0], str) else None
+    return members[0] if members[0] in _group_of(hass, state) else None
 
 
-def _group_of(state: Any) -> list[str]:
-    """Return the other players that play in step with this one."""
+def _leader_key(hass: HomeAssistant, state: Any) -> str | None:
+    """Return the key of the player that leads this one's group, if another does."""
+    leader = _leader(hass, state)
+    return opaque_key(leader) if leader else None
+
+
+def _group_of(hass: HomeAssistant, state: Any) -> list[str]:
+    """Return the other players that play in step with this one.
+
+    One of Music Assistant's own groups lists its members the same way. It
+    is a player of its own, set up in Music Assistant: it is in step with
+    nobody, and nobody is in step with it.
+    """
     members = state.attributes.get(ATTR_GROUP_MEMBERS)
-    if not isinstance(members, (list, tuple)):
+    if not isinstance(members, (list, tuple)) or _is_group(state):
         return []
     return [
         member
         for member in members
-        if isinstance(member, str) and member != state.entity_id
+        if isinstance(member, str)
+        and member != state.entity_id
+        and not ((other := hass.states.get(member)) and _is_group(other))
     ]
 
 
@@ -536,18 +551,22 @@ async def async_handle_command(
         ):
             raise CommandError("unavailable")
         if action == ACTION_UNJOIN:
+            if _is_group(other_state):
+                raise CommandError("unsupported")
             service, data = SERVICE_UNJOIN, {ATTR_ENTITY_ID: other}
         else:
             # A player that already follows another is not a leader: the
             # newcomer joins the group's leader, which is listed first.
-            members = state.attributes.get(ATTR_GROUP_MEMBERS)
-            leader = members[0] if _group_of(state) else entity_id
+            leader = _leader(hass, state) or entity_id
             if leader == other or hass.states.get(leader) is None:
                 leader = entity_id
             if other not in joinable(hass, leader, [other]):
+                _LOGGER.info("%s cannot take %s into its group", leader, other)
                 raise CommandError("unsupported")
             group = [
-                member for member in [entity_id, *_group_of(state)] if member != leader
+                member
+                for member in [entity_id, *_group_of(hass, state)]
+                if member != leader
             ]
             service = SERVICE_JOIN
             data = {
@@ -560,5 +579,7 @@ async def async_handle_command(
     if action in ("next", "previous"):
         # The panel no longer knows what is playing by name.
         library.requested.pop(entity_id, None)
+    if action in (ACTION_JOIN, ACTION_UNJOIN):
+        _LOGGER.info("Calling %s.%s with %s", domain, service, data)
     await hass.services.async_call(domain, service, data, blocking=True)
     return None
