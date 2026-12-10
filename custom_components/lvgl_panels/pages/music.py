@@ -286,8 +286,10 @@ def _group_of(hass: HomeAssistant, state: Any) -> list[str]:
     """Return the other players that play in step with this one.
 
     One of Music Assistant's own groups lists its members the same way. It
-    is a player of its own, set up in Music Assistant: it is in step with
-    nobody, and nobody is in step with it.
+    is a player of its own, set up in Music Assistant: its members are not
+    players it was joined with from a panel. Such a group can still have
+    been joined to a player, and is then reported, so that it can be taken
+    out again.
     """
     members = state.attributes.get(ATTR_GROUP_MEMBERS)
     if not isinstance(members, (list, tuple)) or _is_group(state):
@@ -295,9 +297,7 @@ def _group_of(hass: HomeAssistant, state: Any) -> list[str]:
     return [
         member
         for member in members
-        if isinstance(member, str)
-        and member != state.entity_id
-        and not ((other := hass.states.get(member)) and _is_group(other))
+        if isinstance(member, str) and member != state.entity_id
     ]
 
 
@@ -551,8 +551,6 @@ async def async_handle_command(
         ):
             raise CommandError("unavailable")
         if action == ACTION_UNJOIN:
-            if _is_group(other_state):
-                raise CommandError("unsupported")
             service, data = SERVICE_UNJOIN, {ATTR_ENTITY_ID: other}
         else:
             # A player that already follows another is not a leader: the

@@ -686,7 +686,7 @@ async def test_music_assistant_group_is_not_a_member(
     hass.states.async_set(
         LOUNGE,
         "playing",
-        PLAYING | {"supported_features": GROUPING, "group_members": [KITCHEN, LOUNGE]},
+        PLAYING | {"supported_features": GROUPING, "group_members": [LOUNGE, KITCHEN]},
     )
     await hass.async_block_till_done()
     await _tick(hass)
@@ -694,13 +694,20 @@ async def test_music_assistant_group_is_not_a_member(
     assert group["group"] == []
     assert group["can_group"] is False
     assert group["joinable"] == []
+    # The lounge was joined with the group: that shows, and can be undone.
     lounge = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
-    assert lounge["group"] == []
-    assert lounge["leader"] is None
+    assert lounge["group"] == [opaque_key(KITCHEN)]
+    assert lounge["joinable"] == []
+    assert (
+        await _command(hass, mqtt_mock, action="unjoin", value=opaque_key(KITCHEN))
+    )["ok"]
+    assert unjoin[0].data == {"entity_id": KITCHEN}
 
-    ack = await _command(hass, mqtt_mock, action="unjoin", value=opaque_key(KITCHEN))
-    assert ack["ok"] is False and ack["error"] == "unsupported"
-    assert not unjoin
+    # A member of the group is not in step with it for that reason alone.
+    hass.states.async_set(LOUNGE, "playing", PLAYING | {"supported_features": GROUPING})
+    await hass.async_block_till_done()
+    await _tick(hass)
+    assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["group"] == []
 
 
 class _MassPlayers:
