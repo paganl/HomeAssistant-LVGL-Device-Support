@@ -39,6 +39,7 @@ void ui_show_page(int index);
 /* Idle screen: a clock plus the weather, shown after a period without touch
  * and when the weather in the status bar is tapped. 0 seconds disables it. */
 void ui_show_idle(bool show);
+void ui_refresh_idle(void);
 void ui_set_idle_timeout(int seconds);
 
 /* Display behaviour sent by the hub for this panel. The screen turns off
@@ -56,6 +57,8 @@ void ui_wake(void);
 void notify_init(lv_obj_t *status_bar, int width, int height);
 void notify_show(const cJSON *model);
 void notify_open_list(void);
+/* Remove one from the list, by position (0 is the newest). */
+void notify_dismiss(int index);
 
 /* Weather: status bar widget, idle screen and the icons. */
 void weather_status_create(lv_obj_t *status_bar);
@@ -87,6 +90,8 @@ void idle_create(lv_obj_t *screen, int width, int height);
 void idle_rebuild(void);
 void idle_second(int seconds_shown);
 void idle_drift(int elapsed_ms);
+/* A notification came in: at night, turn to the card that shows it. */
+void idle_notified(void);
 
 /* What other parts of the panel know, for the idle screen. Each returns
  * false when there is nothing to show. */
@@ -97,6 +102,8 @@ bool page_energy_summary(double *used, double *solar, double *grid, double *batt
 /* Today's water, with its unit ("312 L"), if the hub sends a water meter. */
 bool page_energy_water(char *dest, size_t size);
 const char *notify_latest_unread(void);
+int notify_unread_count(void);
+bool notify_unread_item(int index, const char **title, const char **message, lv_color_t *color);
 
 /* Leave a page out of the swipe order while it has nothing to show. */
 void ui_set_page_empty(const char *page, bool empty);

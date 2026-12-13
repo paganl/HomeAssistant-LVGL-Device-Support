@@ -30,6 +30,11 @@ jobs:
           ./build/panel_headless --page 5 --out winder-en.bmp
           ./build/panel_headless --idle 1 --out idle-en.bmp
           ./build/panel_headless --idle 1 --lang nl --out idle-nl.bmp
+          ./build/panel_headless --idle 1 --notify 1 --seconds 10 --out idle-notify-en.bmp
+          ./build/panel_headless --idle 1 --night 1 --notify 1 --seconds 10 --out idle-night-notify-en.bmp
+          ./build/panel_headless --notify 3 --out notify-list-en.bmp
+          ./build/panel_headless --notify 4 --out notify-dismiss-en.bmp
+          ./build/panel_headless --width 320 --height 480 --notify 3 --out notify-list-small-en.bmp
           ./build/panel_headless --width 320 --height 480 --idle 1 --out idle-small-en.bmp
           ./build/panel_headless --width 320 --height 480 --page 0 --out climate-small-en.bmp
           ./build/panel_headless --width 320 --height 480 --page 1 --out music-small-en.bmp

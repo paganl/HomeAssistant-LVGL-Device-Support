@@ -228,6 +228,14 @@ void ui_show_idle(bool show)
     lv_obj_set_hidden(idle_screen, !show);
 }
 
+/* Redraw the idle screen, if it is showing, after what it shows changed. */
+void ui_refresh_idle(void)
+{
+    if (idle_screen != NULL && !lv_obj_is_hidden(idle_screen)) {
+        idle_rebuild();
+    }
+}
+
 void ui_set_idle_timeout(int seconds)
 {
     idle_seconds = seconds;

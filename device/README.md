@@ -26,9 +26,9 @@ The Raspberry Pi runs the same SDL program as the simulator, full screen and wit
 - Display behaviour from the hub: screen timeout, sleep timer and brightness, per panel.
 - The watch winder page: today's turns, the current cycle, timing, the schedule, and start and stop.
 - Weather: an icon and temperature in the status bar, drawn for each Home Assistant condition with day and night variants.
-- The idle screen, after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages. It does not appear while the player the music page is set to is playing, unless the page only followed that player there. By day: a large clock, the weather, the chance of rain for the next four hours, and lines for what is playing, the newest notification and the car. At night, when there is energy data: a clock in a ring of seconds beside a card that changes between weather, music, energy and the car.
+- The idle screen, after two minutes without touch or when the weather in the status bar is tapped; a touch returns to the pages. It does not appear while the player the music page is set to is playing, unless the page only followed that player there. By day: a large clock, the weather, the chance of rain for the next four hours, and lines for what is playing, the newest notification and the car. At night, when there is energy data: a clock in a ring of seconds beside a card that changes between unread notifications, weather, music, energy and the car.
 - Pages with nothing to show are left out of the swipe order until they have something.
-- Notifications: a banner over any page or the idle screen, a bell with a count in the status bar, and a list of the last ten.
+- Notifications: a banner over any page or the idle screen, a bell with a count in the status bar, and a list of the last ten, from which they can be removed one at a time or all at once. The idle screen shows the unread ones until the list is opened.
 - The idle screen moves: its content drifts continuously, and at night the clock and the card swap sides every five minutes.
 - Feedback: a short message at the bottom of the screen says what was started, or why a tap did not work.
 - English and Dutch, chosen by the hub.
