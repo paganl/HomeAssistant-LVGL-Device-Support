@@ -216,8 +216,14 @@ int main(int argc, char **argv)
                             "{\"available\":true,\"state\":\"playing\",\"title\":\"NPO Radio 2\","
                             "\"volume\":25}");
     }
+    /* The idle screen comes first, so that a notification arrives while it
+     * is showing, as it mostly does. */
+    if (idle != 0) {
+        ui_show_idle(true);
+    }
     if (notify != 0) {
-        /* 1 a car notification, 2 an alert, 3 the list of recent ones. */
+        /* 1 a car notification, 2 an alert, 3 the list of recent ones,
+         * 4 the list after the middle one was removed. */
         extern void panel_inject(const char *suffix, const char *payload);
         panel_inject("notify", "{\"id\":\"n1\",\"level\":\"info\",\"wake\":true,"
                                "\"title\":\"Laundry\",\"message\":\"The washing machine has finished\"}");
@@ -230,12 +236,12 @@ int main(int argc, char **argv)
             panel_inject("notify", "{\"id\":\"n3\",\"level\":\"info\",\"wake\":true,"
                                    "\"code\":\"car_charging_finished\"}");
         }
-        if (notify == 3) {
+        if (notify >= 3) {
             notify_open_list();
         }
-    }
-    if (idle != 0) {
-        ui_show_idle(true);
+        if (notify == 4) {
+            notify_dismiss(1);
+        }
     }
     if (brightness != 0) {
         ui_set_brightness(brightness);

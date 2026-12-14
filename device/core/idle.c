@@ -31,8 +31,11 @@ LV_FONT_DECLARE(font_clock_ring);
 #define BAR_WIDTH 24
 #define CARD_SECONDS 8
 #define SWAP_SECONDS 300
+/* How long a notification that has just come in keeps the card to itself. */
+#define NOTIFY_HOLD_SECONDS 20
+#define NOTIFY_ROWS 3
 
-typedef enum { CARD_WEATHER, CARD_MUSIC, CARD_ENERGY, CARD_CAR, CARD_COUNT } card_t;
+typedef enum { CARD_NOTIFY, CARD_WEATHER, CARD_MUSIC, CARD_ENERGY, CARD_CAR, CARD_COUNT } card_t;
 
 static lv_obj_t *screen;
 static lv_obj_t *content;
@@ -45,6 +48,7 @@ static lv_obj_t *clock_label, *date_label;
 /* Night layout */
 static lv_obj_t *ring_box, *seconds_arc, *card_box, *card_tabs;
 static card_t card;
+static int card_hold;
 static bool swapped;
 static double phase;
 
@@ -188,6 +192,17 @@ static int chip(const char *symbol, lv_color_t color, const char *words, const c
     return bottom - 50;
 }
 
+/* "+2" when there are unread notifications besides the newest. */
+static const char *more_unread(char *dest, size_t size)
+{
+    int others = notify_unread_count() - 1;
+    if (others < 1) {
+        return NULL;
+    }
+    snprintf(dest, size, "+%d", others);
+    return dest;
+}
+
 static void build_chips(int right, int bottom)
 {
     char value[48];
@@ -198,7 +213,8 @@ static void build_chips(int right, int bottom)
         /* Room for one line only: the newest notification, else the music. */
         const char *newest = notify_latest_unread();
         if (newest != NULL) {
-            chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), newest, NULL, right, bottom);
+            chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), newest, more_unread(value, sizeof(value)),
+                 right, bottom);
             return;
         }
         if (page_music_now_playing(&title, &artist, &player)) {
@@ -219,7 +235,8 @@ static void build_chips(int right, int bottom)
     }
     const char *unread = notify_latest_unread();
     if (unread != NULL) {
-        bottom = chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), unread, NULL, right, bottom);
+        bottom = chip(LV_SYMBOL_BELL, lv_color_hex(0xff9e40), unread,
+                      more_unread(value, sizeof(value)), right, bottom);
     }
     if (page_music_now_playing(&title, &artist, &player)) {
         chip(LV_SYMBOL_PLAY, COLOR_VIOLET, title, player, right, bottom);
@@ -336,6 +353,8 @@ static bool card_available(card_t which)
     bool flag;
     const char *x, *y, *z;
     switch (which) {
+    case CARD_NOTIFY:
+        return notify_unread_count() > 0;
     case CARD_WEATHER:
         return weather_view()->available;
     case CARD_MUSIC:
@@ -351,8 +370,8 @@ static bool card_available(card_t which)
 
 static str_id_t card_title(card_t which)
 {
-    static const str_id_t titles[CARD_COUNT] = {STR_WEATHER, STR_PAGE_MUSIC, STR_PAGE_ENERGY,
-                                                STR_PAGE_EV};
+    static const str_id_t titles[CARD_COUNT] = {STR_NOTIFICATIONS, STR_WEATHER, STR_PAGE_MUSIC,
+                                                STR_PAGE_ENERGY, STR_PAGE_EV};
     return titles[which];
 }
 
@@ -383,6 +402,44 @@ static void build_card(void)
     char value[64];
     int inner = lv_obj_get_content_width(card_box);
     switch (card) {
+    case CARD_NOTIFY: {
+        /* The newest unread ones, each beside a stripe in its level's colour. */
+        const char *title, *message;
+        lv_color_t color;
+        int count = notify_unread_count(), y = 34;
+        snprintf(value, sizeof(value), LV_SYMBOL_BELL "  %s", tr(STR_NOTIFICATIONS));
+        lv_obj_set_pos(text(card_box, value, &lv_font_montserrat_14, lv_color_hex(0xff9e40)), 0, 0);
+        if (count > NOTIFY_ROWS) {
+            snprintf(value, sizeof(value), "+%d", count - NOTIFY_ROWS);
+            lv_obj_align(text(card_box, value, &lv_font_montserrat_14, UI_COLOR_MUTED),
+                         LV_ALIGN_TOP_RIGHT, 0, 0);
+        }
+        for (int i = 0; i < NOTIFY_ROWS && notify_unread_item(i, &title, &message, &color); i++) {
+            const int row_height = 66;
+            lv_obj_t *stripe = ui_box(card_box, 0, y + 3, 4, row_height - 14);
+            lv_obj_set_style_radius(stripe, 2, 0);
+            lv_obj_set_style_bg_color(stripe, color, 0);
+            lv_obj_set_style_bg_opa(stripe, LV_OPA_COVER, 0);
+            bool both = title[0] != '\0' && message[0] != '\0';
+            if (both) {
+                lv_obj_t *head = text(card_box, title, &lv_font_montserrat_16, UI_COLOR_TEXT);
+                lv_obj_set_width(head, inner - 16);
+                lv_label_set_long_mode(head, LV_LABEL_LONG_MODE_DOTS);
+                lv_obj_set_height(head, lv_font_get_line_height(&lv_font_montserrat_16));
+                lv_obj_set_pos(head, 16, y);
+            }
+            /* Text alone gets the room of both lines. */
+            const lv_font_t *font = both ? &lv_font_montserrat_14 : &lv_font_montserrat_16;
+            lv_obj_t *body = text(card_box, both || title[0] == '\0' ? message : title, font,
+                                  both ? COLOR_DIM : UI_COLOR_TEXT);
+            lv_obj_set_width(body, inner - 16);
+            lv_label_set_long_mode(body, LV_LABEL_LONG_MODE_DOTS);
+            lv_obj_set_height(body, (both ? 1 : 2) * lv_font_get_line_height(font));
+            lv_obj_set_pos(body, 16, both ? y + 24 : y + 4);
+            y += row_height + 8;
+        }
+        break;
+    }
     case CARD_WEATHER: {
         const weather_view_t *weather = weather_view();
         caption(tr(STR_WEATHER));
@@ -498,8 +555,9 @@ static void build_card(void)
     /* Under the card: which cards there are, and which one is showing. */
     for (int i = 0; i < CARD_COUNT; i++) {
         if (card_available((card_t)i)) {
-            text(card_tabs, tr(card_title((card_t)i)), &lv_font_montserrat_14,
-                 i == (int)card ? UI_COLOR_TEXT : lv_color_hex(0x5d6875));
+            /* A bell stands for the notifications, to leave room for the rest. */
+            text(card_tabs, i == CARD_NOTIFY ? LV_SYMBOL_BELL : tr(card_title((card_t)i)),
+                 &lv_font_montserrat_14, i == (int)card ? UI_COLOR_TEXT : lv_color_hex(0x5d6875));
         }
     }
     pass_touches(card_box);
@@ -575,6 +633,7 @@ static void build_night(void)
     lv_obj_update_layout(card_box);
     if (!card_available(card)) {
         card = CARD_ENERGY;
+        card_hold = 0;
     }
     build_card();
 }
@@ -628,13 +687,21 @@ void idle_second(int seconds_shown)
     if (!ring_mode) {
         return;
     }
-    if (seconds_shown % CARD_SECONDS == 0) {
+    if (card_hold > 0) {
+        card_hold--;
+    } else if (seconds_shown % CARD_SECONDS == 0) {
         next_card();
     }
     if (seconds_shown % SWAP_SECONDS == 0) {
         swapped = !swapped;
         place_night();
     }
+}
+
+void idle_notified(void)
+{
+    card = CARD_NOTIFY;
+    card_hold = NOTIFY_HOLD_SECONDS;
 }
 
 /* Move the content a little, all the time. */

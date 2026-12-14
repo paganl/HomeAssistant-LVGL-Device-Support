@@ -338,7 +338,7 @@ One retained message on `<base>/shared/ev/state` carries `soc_pct`, `range`, `ra
 
 ## Notifications
 
-A panel shows a notification as a banner over whatever is on screen. A bell in the status bar counts the ones not yet read and opens a list of the last ten.
+A panel shows a notification as a banner over whatever is on screen. A bell in the status bar counts the ones not yet read and opens a list of the last ten. Each one in the list has a button that removes it, and **Clear all** empties the list. The idle screen keeps showing the unread ones after the banner has gone, until the list has been opened.
 
 ![A notification](docs/images/notification-en.png)
 
@@ -423,11 +423,11 @@ Every panel shows the weather in its status bar and on its idle screen, which ap
 
 The idle screen stays away while the panel itself is playing music: that is, while the player the music page is set to is playing. A player the page only switched to because music started on it elsewhere does not count, until it is worked from the panel (play, pause, volume, or choosing something to play). When the music stops, the idle screen appears as usual. A screen that is set to go dark still goes dark.
 
-**By day:** a large clock and the date, the weather, and the chance of rain for the next four hours. Each bar's fill is in true proportion (a full bar is 100%), with a sliver for any chance above nothing so a small one still shows. On the right are up to three lines on what matters now: what is playing, the newest unread notification, and the car's charge. The background follows the sky: blue on a clear day, slate under cloud.
+**By day:** a large clock and the date, the weather, and the chance of rain for the next four hours. Each bar's fill is in true proportion (a full bar is 100%), with a sliver for any chance above nothing so a small one still shows. On the right are up to three lines on what matters now: what is playing, the newest unread notification (with the number of other unread ones, such as +2), and the car's charge. The background follows the sky: blue on a clear day, slate under cloud.
 
 ![Idle screen by day](docs/images/idle-en.png)
 
-**At night, when there is energy data:** a clock inside a ring that fills with the seconds, beside a card that changes every eight seconds between the weather, what is playing, today's energy and the car. A card is skipped while it has nothing to show. Without energy data the day layout is used at night too, in night colours. Night is when the sun is below the horizon, as for brightness.
+**At night, when there is energy data:** a clock inside a ring that fills with the seconds, beside a card that changes every eight seconds between the unread notifications, the weather, what is playing, today's energy and the car. A card is skipped while it has nothing to show. A notification that comes in turns the card to the notifications at once, where it stays for twenty seconds. Without energy data the day layout is used at night too, in night colours. Night is when the sun is below the horizon, as for brightness.
 
 ![Idle screen at night](docs/images/idle-night-en.png)
 
