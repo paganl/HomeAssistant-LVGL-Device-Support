@@ -124,6 +124,7 @@ There are two places for settings, and they do different jobs.
 | Menu | What you choose | If left empty |
 | --- | --- | --- |
 | **Weather** | The weather entity, and optionally a rain forecast sensor | A weather entity with the `LVGL panel` label, else the first one. Without a rain sensor, rain comes from the weather entity's hourly forecast |
+| **Music** | Whether the hub skips a track that fails (see [When a track fails](#when-a-track-fails)) | On |
 | **Energy** | Sensors for grid, solar and battery energy, live power, and gas and water meters | Home Assistant's Energy dashboard is used |
 | **Car** | One entity for each value on the car page, plus start and stop charging | The page asks you to choose them |
 | **Watch winder** | One entity for each value on the watch winder page, plus start and stop | The page asks you to choose them |
@@ -135,10 +136,11 @@ Every panel that connects appears in the list under the integration, with its ow
 | Setting | Meaning | Default |
 | --- | --- | --- |
 | Thermostats | The zones on the climate page, in order | From the panel's area and the label |
-| Music players | The players on the music page, in order | Every Music Assistant player |
+| Music players | The players on the music page, in order. The first is the one the panel starts on | Every Music Assistant player, own room first, groups before single speakers |
+| Also list the speakers of a group | Lists the speakers of a Music Assistant group as players too. Only applies when no music players are chosen | Off: the group stands for its speakers |
 | Rooms on the lights page | Which rooms with labelled lights are offered, in order | Every room with labelled lights, own room first |
 | Favourite lights and scenes | Shown together as a Favourites room | None |
-| Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up. The screen stays on the pages while this panel is playing music | 120 |
+| Screen timeout | Seconds without touch before the clock and weather screen; 0 keeps the pages up. The screen stays on the pages while this panel is playing music, and the count starts afresh when the music stops or is paused | 120 |
 | Sleep timer | Seconds on the clock and weather screen before the screen turns off; 0 never | 0 |
 | Brightness by day | Used while the sun is up | 80% |
 | Brightness at night | Used while the sun is down | 20% |
@@ -187,7 +189,12 @@ Actions are `set_target`, `set_mode` and `set_preset`. The hub checks that the k
 
 ## Music page
 
-The music page works through Home Assistant's [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant), which must be set up. A panel that lists the `music` page is offered every Music Assistant player (up to eight), with players in the panel's own area first.
+The music page works through Home Assistant's [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant), which must be set up. A panel that lists the `music` page is offered every Music Assistant player (up to eight), with players in the panel's own area first and, within an area, groups before single speakers.
+
+- **Groups made in Music Assistant** are players of their own. While a panel offers such a group, the speakers in it are left off that panel's list: music started on one of them by itself takes it out of the group, and the rest of the group plays on with something else. Turn on **Also list the speakers of a group** for a panel to list them anyway. When music is then started on a speaker whose group is playing, the panel says that the speaker left its group.
+- **Names** are Music Assistant's own names for the players, so a panel and Music Assistant call a speaker the same thing.
+- **Keys** are made from each player's fixed ID, not from its entity ID or its name. A speaker that is renamed in its maker's app, in Music Assistant or in Home Assistant stays the same player to a panel. A player chosen in a panel's settings is followed when its entity ID is changed. A group that is deleted and made again is a new player and has to be chosen again.
+- **Paused** is shown as paused: the title greys out and a badge says so, where the equaliser has come to rest.
 
 | Topic | Carries |
 | --- | --- |
@@ -254,6 +261,35 @@ How it works:
 3. Which speakers can play together is up to Music Assistant: as a rule only speakers of the same kind. If it refuses, the panel shows its message.
 
 Groups made in Music Assistant as group players appear as ordinary players and need none of this.
+
+### When a track fails
+
+Music Assistant skips an item it cannot load. A stream that breaks off part-way, or a speaker that gives up, leaves the player stopped with the rest of its queue unplayed. The hub watches for that:
+
+1. A player that was playing stops, and is neither paused nor turned off.
+2. The hub waits three seconds, so that a change of track or of group is not taken for a failure.
+3. If the player is still stopped, the hub asks Music Assistant for its queue (`music_assistant.get_queue`). With nothing left to play, the queue has simply finished.
+4. Otherwise the hub starts the next item and tells the panels that offer the player: the title of the track that was cut short, and "Could not be played. Skipped to the next."
+5. After three skips within two minutes the player is left stopped, with a warning: by then it is the provider or the connection that fails, not one track.
+
+What is never treated as a failure:
+
+- a stop within 15 seconds of a command a panel sent to that player;
+- a stop caused by an action in Home Assistant (a dashboard, an automation or a voice command), which Home Assistant marks on the state;
+- a pause, a player that is turned off, and a player that was paused before it stopped.
+
+A stop pressed in Music Assistant's own app cannot be told apart from a failure, so the music carries on with the next item; pause it there instead, or turn the watchdog off under **Configure > Music**. A speaker that becomes unreachable while playing is not skipped: if it stays away for 20 seconds, the panels say that it cannot be reached.
+
+The watchdog adds no polling. It looks at state changes the hub already receives for the music page, and only asks for the queue after such a stop.
+
+### Which panel sent a command
+
+To Home Assistant and to Music Assistant every panel is the hub, so their logs cannot say which panel paused the music. The hub keeps its own record of the last 100 commands: the time, the panel, the page, the action, what it was aimed at and whether it worked. What was typed into a search is not kept.
+
+- **Download it:** Settings > Devices & services > LVGL Panels > the three dots > Download diagnostics. The list is under `commands`, newest last.
+- **In the log:** each command is also written to Home Assistant's log at info level, as `Panel <id> sent music.pause for Group Living Room`.
+
+The record is kept in memory and is empty after Home Assistant restarts.
 
 ### Album art
 
@@ -363,6 +399,7 @@ There are three ways to send one:
   ```
 
 - **Car alerts**, sent by the hub itself when the car is plugged in and when charging starts, finishes or stops before the charge limit. Turn them off under **Configure > Car**. Each panel shows them in its own language.
+- **Music alerts**, sent by the hub to the panels that offer a player: a track that was skipped (`music_track_skipped`), playback left stopped after several failures (`music_stopped`), a speaker that cannot be reached (`music_player_unavailable`) and a speaker that left its group (`music_left_group`). The title is the track or the player; the text is the panel's own, in its language.
 
 How a panel treats each level:
 
@@ -379,7 +416,7 @@ Notifications are sent once on `<base>/panel/<id>/notify` and are not retained, 
 {"id":"n7","level":"alert","wake":true,"title":"Water leak","message":"Moisture detected under the kitchen sink"}
 ```
 
-The hub's own notifications carry a `code` (for example `car_charging_finished`) instead of text, which the panel translates.
+The hub's own notifications carry a `code` (for example `car_charging_finished` or `music_track_skipped`) instead of text, which the panel translates. A music code may come with a `title`.
 
 ## Display behaviour
 

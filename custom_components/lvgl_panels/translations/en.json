@@ -49,6 +49,7 @@
         "title": "LVGL Panels settings",
         "menu_options": {
           "global": "Weather",
+          "music": "Music",
           "energy": "Energy",
           "car": "Car",
           "winder": "Watch winder"
@@ -136,6 +137,16 @@
           "start": "A button, switch or script. A switch is also turned off to stop, if no stop entity is chosen.",
           "notify": "Panels show a notification when the car is plugged in, and when charging starts, finishes or stops before the charge limit."
         }
+      },
+      "music": {
+        "title": "Music",
+        "description": "Applies to every player the panels offer.",
+        "data": {
+          "music_watchdog": "Skip a track that fails"
+        },
+        "data_description": {
+          "music_watchdog": "When a player stops by itself with more in its queue, the hub starts the next item and tells the panels. After three in a row it leaves the player stopped. A stop from a panel, a dashboard, an automation or a voice command is never treated as a failure."
+        }
       }
     }
   },
@@ -153,6 +164,7 @@
           "data": {
             "climate": "Thermostats",
             "players": "Music players",
+            "show_group_members": "Also list the speakers of a group",
             "light_areas": "Rooms on the lights page",
             "favourite_lights": "Favourite lights and scenes",
             "idle_seconds": "Screen timeout",
@@ -162,13 +174,14 @@
           },
           "data_description": {
             "climate": "Up to four, in the order shown. The first is shown large.",
-            "players": "Up to eight, in the order shown. Use Music Assistant players to be able to browse and play the library.",
+            "players": "Up to eight, in the order shown: the first is the player the panel starts on. Use Music Assistant players to be able to browse and play the library. Left empty, the panel is offered every Music Assistant player, its own room first and groups before single speakers.",
             "light_areas": "Only lights with a label named after this panel's ID are shown. Choose rooms here to limit and order the rooms they appear in.",
             "favourite_lights": "Shown together as a Favourites room, whichever rooms they are in.",
             "idle_seconds": "Seconds without touch before the clock and weather screen appears. 0 keeps the pages on screen.",
             "sleep_seconds": "Seconds on the clock and weather screen before the screen turns off. 0 never turns it off.",
             "brightness_day": "Used while the sun is up.",
-            "brightness_night": "Used while the sun is down."
+            "brightness_night": "Used while the sun is down.",
+            "show_group_members": "Only when no music players are chosen above. A group set up in Music Assistant stands for its speakers, which are left off the list. Turn this on to list them as well. Music started on one of them by itself takes it out of its group."
           }
         }
       },

@@ -151,6 +151,15 @@ static void idle_tick(lv_timer_t *timer)
          * that what is playing and its controls stay in view. A screen that
          * is set to go dark still does, after both waits. */
         bool playing = page_music_playing_here();
+        static bool was_playing;
+        if (was_playing && !playing) {
+            /* The music kept the pages on screen well past the usual wait.
+             * Now that it has stopped, that wait starts afresh: the idle
+             * screen must not jump in the moment the music ends. */
+            lv_display_trigger_activity(NULL);
+            inactive = 0;
+        }
+        was_playing = playing;
         if (idle_seconds > 0 && playing) {
             if (sleep_seconds > 0 &&
                 inactive > (uint32_t)(idle_seconds + sleep_seconds) * 1000) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import timedelta
 import hashlib
@@ -29,18 +30,22 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     COALESCE_SECONDS,
+    COMMAND_LOG_SIZE,
     CONF_CAR,
     CONF_CAR_NOTIFY,
     CONF_CLIMATE,
     CONF_ENERGY,
     CONF_FAVOURITE_LIGHTS,
     CONF_LIGHT_AREAS,
+    CONF_MUSIC_WATCHDOG,
     CONF_PANELS,
     CONF_PLAYERS,
     CONF_RAIN_ENTITY,
+    CONF_SHOW_GROUP_MEMBERS,
     CONF_WEATHER_ENTITY,
     CONF_WINDER,
     CONTRACT_VERSION,
@@ -75,6 +80,7 @@ from .pages import (
     lights,
     music,
     notify,
+    watchdog,
     weather,
     winder,
 )
@@ -120,6 +126,12 @@ class PanelHub:
         # Shared: one listener for every media player any panel offers.
         self._shared_players: set[str] = set()
         self._player_tracker: CALLBACK_TYPE | None = None
+        # The key each player was last published under, by entity ID.
+        self._player_keys: dict[str, str] = {}
+        # What panels asked for, newest last: who sent which command.
+        self.commands: deque[dict[str, Any]] = deque(maxlen=COMMAND_LOG_SIZE)
+        self._watchdog = watchdog.PlaybackWatchdog(hass, self._report_playback)
+        self._watchdog.enabled = entry.options.get(CONF_MUSIC_WATCHDOG, True)
         # Lights: the rooms each panel offers, and one listener for all of them.
         self._rooms: dict[str, list[lights.Room]] = {}
         self._shared_rooms: dict[str, lights.Room] = {}
@@ -203,6 +215,7 @@ class PanelHub:
             self._unsubscribers.pop()()
         for panel_id in list(self._trackers):
             self._stop_panel(panel_id)
+        self._watchdog.stop()
         self._update_shared_players()
         self._update_shared_rooms()
         if self._weather_tracker is not None:
@@ -342,6 +355,7 @@ class PanelHub:
 
         error: str | None = None
         message: str | None = None
+        target = self._command_target(panel_id, command)
         try:
             done = await self._async_run_command(panel_id, command)
             message = str(done) if isinstance(done, CommandDone) else None
@@ -359,6 +373,7 @@ class PanelHub:
             error = "failed"
             message = str(err)[:120]
 
+        self._log_command(panel_id, command, target, error, message)
         ack: dict[str, Any] = {"id": command.get("id"), "ok": error is None}
         if error:
             ack["error"] = error
@@ -397,9 +412,28 @@ class PanelHub:
                     retain=False,
                 )
                 return None
-            return await music.async_handle_command(
-                self.hass, self._players.get(panel_id, []), self.library, command
+            players = self._players.get(panel_id, [])
+            entity_id = music.entity_for(self.hass, players, command.get("key"))
+            group = (
+                music.active_group_of(self.hass, entity_id)
+                if entity_id and command.get("action") == music.ACTION_PLAY_ITEM
+                else None
             )
+            if entity_id:
+                self._watchdog.note_command(entity_id)
+            done = await music.async_handle_command(
+                self.hass, players, self.library, command
+            )
+            if entity_id and group:
+                # Music Assistant took the speaker out of its group to play
+                # this: say so, as the rest of the group plays on.
+                _LOGGER.info("%s left %s to play by itself", entity_id, group)
+                await self.async_notify(
+                    code=watchdog.LEFT_GROUP,
+                    title=music.player_name(self.hass, entity_id),
+                    panel_ids=[panel_id],
+                )
+            return done
         elif page == PAGE_CAR:
             await car.async_handle_command(self.hass, self._car_config(), command)
         elif page == PAGE_WINDER:
@@ -414,9 +448,105 @@ class PanelHub:
 
     # ---- Resolution and tracking ----------------------------------------
 
+    def _command_target(self, panel_id: str, command: dict[str, Any]) -> str | None:
+        """Return what a command is aimed at, in words, for the command log."""
+        key = command.get("key")
+        if command.get("page") == PAGE_MUSIC and (
+            entity_id := music.entity_for(
+                self.hass, self._players.get(panel_id, []), key
+            )
+        ):
+            return music.player_name(self.hass, entity_id)
+        return key if isinstance(key, str) else None
+
+    def _log_command(
+        self,
+        panel_id: str,
+        command: dict[str, Any],
+        target: str | None,
+        error: str | None,
+        message: str | None,
+    ) -> None:
+        """Record which panel sent which command.
+
+        Everything a panel does reaches Home Assistant, and Music Assistant,
+        as the hub. This record is the only place that tells panels apart.
+        What was typed into a search is left out.
+        """
+        value = command.get("value")
+        entry: dict[str, Any] = {
+            "at": dt_util.utcnow().isoformat(timespec="seconds"),
+            "panel": panel_id,
+            "page": command.get("page"),
+            "action": command.get("action"),
+            "target": target,
+            "ok": error is None,
+        }
+        if isinstance(value, (bool, int, float)):
+            entry["value"] = value
+        if error:
+            entry["error"] = error
+        if message:
+            entry["detail"] = message
+        self.commands.append(entry)
+        _LOGGER.info(
+            "Panel %s sent %s.%s%s%s",
+            panel_id,
+            entry["page"],
+            entry["action"],
+            f" for {target}" if target else "",
+            f" ({error})" if error else "",
+        )
+
+    async def _report_playback(
+        self, entity_id: str, code: str, title: str | None
+    ) -> None:
+        """Tell the panels that offer a player what the watchdog found."""
+        panel_ids = [
+            panel_id
+            for panel_id, players in self._players.items()
+            if entity_id in players
+        ]
+        await self.async_notify(
+            level=(
+                notify.LEVEL_INFO
+                if code == watchdog.TRACK_SKIPPED
+                else notify.LEVEL_WARNING
+            ),
+            code=code,
+            title=title or music.player_name(self.hass, entity_id),
+            panel_ids=panel_ids,
+        )
+
+    @callback
+    def _migrate_entity_id(self, old: str, new: str) -> None:
+        """Follow an entity that was given another entity ID.
+
+        A panel's settings name entities by entity ID. Without this, a
+        renamed player, thermostat or light would drop off its panel.
+        """
+        for subentry in list(self.entry.subentries.values()):
+            if subentry.subentry_type != SUBENTRY_PANEL:
+                continue
+            data = {
+                key: (
+                    [new if item == old else item for item in value]
+                    if isinstance(value, list)
+                    else value
+                )
+                for key, value in subentry.data.items()
+            }
+            if data != dict(subentry.data):
+                self.hass.config_entries.async_update_subentry(
+                    self.entry, subentry, data=data
+                )
+
     @callback
     def _handle_registry_update(self, event: Event[Any]) -> None:
         """Re-resolve every panel when areas, labels or entities change."""
+        old_entity_id = event.data.get("old_entity_id")
+        if event.data.get("action") == "update" and isinstance(old_entity_id, str):
+            self._migrate_entity_id(old_entity_id, event.data["entity_id"])
         for panel_id in self.panels:
             self._refresh_panel(panel_id)
         self._refresh_weather()
@@ -474,7 +604,12 @@ class PanelHub:
             zones = climate.resolve(self.hass, area_id, settings.get(CONF_CLIMATE))
         players: list[str] = []
         if supported and PAGE_MUSIC in panel.pages:
-            players = music.resolve(self.hass, area_id, settings.get(CONF_PLAYERS))
+            players = music.resolve(
+                self.hass,
+                area_id,
+                settings.get(CONF_PLAYERS),
+                bool(settings.get(CONF_SHOW_GROUP_MEMBERS)),
+            )
 
         if zones != self._zones.get(panel_id) or panel_id not in self._trackers:
             if tracker := self._trackers.pop(panel_id, None):
@@ -492,7 +627,7 @@ class PanelHub:
             )
         for entity_id in set(players) - set(self._players.get(panel_id, [])):
             self._resend(
-                self.topics.shared_player(opaque_key(entity_id)),
+                self.topics.shared_player(music.player_key(self.hass, entity_id)),
                 f"player:{entity_id}",
                 lambda eid=entity_id: self._publish_player(eid),
             )
@@ -585,6 +720,7 @@ class PanelHub:
         @callback
         def player_changed(event: Event[Any]) -> None:
             entity_id = event.data["entity_id"]
+            self._watchdog.handle(event)
             # Which players another can take into its group depends on what
             # each of them is doing, so every player is looked at again. Only
             # those whose state differs are published.
@@ -715,8 +851,16 @@ class PanelHub:
         """Publish the shared state of one media player."""
         if entity_id not in self._shared_players:
             return
+        key = music.player_key(self.hass, entity_id)
+        # Clear what was published under another key: the entity ID, which
+        # earlier versions used, or the key from before the player was
+        # registered again.
+        previous = self._player_keys.get(entity_id, opaque_key(entity_id))
+        self._player_keys[entity_id] = key
+        if previous != key:
+            await self._clear_topic(self.topics.shared_player(previous), force=True)
         await self._publish_if_changed(
-            self.topics.shared_player(opaque_key(entity_id)),
+            self.topics.shared_player(key),
             music.build_player(
                 self.hass,
                 entity_id,
@@ -725,13 +869,19 @@ class PanelHub:
             ),
         )
 
+    async def _clear_topic(self, topic: str, force: bool = False) -> None:
+        """Clear a retained topic the hub published, or may have."""
+        if self._published.pop(topic, None) is not None or force:
+            await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
+
     async def _clear_player(self, entity_id: str) -> None:
         """Clear the retained state of a player no panel offers any more."""
         if entity_id in self._shared_players:
             return
-        topic = self.topics.shared_player(opaque_key(entity_id))
-        if self._published.pop(topic, None) is not None:
-            await mqtt.async_publish(self.hass, topic, "", qos=1, retain=True)
+        key = self._player_keys.pop(entity_id, None)
+        await self._clear_topic(
+            self.topics.shared_player(key or music.player_key(self.hass, entity_id))
+        )
 
     async def _handle_library_interval(self, _now: Any) -> None:
         """Refresh the music library periodically."""

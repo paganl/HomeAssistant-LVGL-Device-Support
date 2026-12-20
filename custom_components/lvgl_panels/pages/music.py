@@ -107,13 +107,135 @@ LIBRARY_TABS: dict[str, list[tuple[str, bool]]] = {
 }
 
 
+def _mass_player(hass: HomeAssistant, entity_id: str) -> Any:
+    """Return Music Assistant's own record of a player, or None.
+
+    Music Assistant's client is not ours: nothing about it is taken for
+    granted, and every caller has a fallback on what Home Assistant says.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None or entry.platform != MUSIC_ASSISTANT_DOMAIN:
+        return None
+    for config_entry in hass.config_entries.async_entries(MUSIC_ASSISTANT_DOMAIN):
+        if config_entry.entry_id != entry.config_entry_id:
+            continue
+        try:
+            return config_entry.runtime_data.mass.players.get(entry.unique_id)
+        except AttributeError:
+            return None
+    return None
+
+
+def player_key(hass: HomeAssistant, entity_id: str) -> str:
+    """Return the short key a panel knows a player by.
+
+    The key comes from the player's fixed ID, which for Music Assistant is
+    the speaker's own. A player that is renamed, in Home Assistant or at its
+    maker, keeps its key, so a panel never ends up working another speaker.
+    Only a player Home Assistant has no fixed ID for is known by entity ID.
+    """
+    entry = er.async_get(hass).async_get(entity_id)
+    if entry is None:
+        return opaque_key(entity_id)
+    return opaque_key(f"{entry.platform}:{entry.unique_id}")
+
+
+def player_name(hass: HomeAssistant, entity_id: str) -> str:
+    """Return the name a panel shows for a player.
+
+    Music Assistant's own name for the player comes first, so that a panel
+    and Music Assistant always call a speaker the same thing. Otherwise it is
+    the name Home Assistant gives the entity.
+    """
+    name = getattr(_mass_player(hass, entity_id), "name", None)
+    if isinstance(name, str) and name.strip():
+        return name.strip()
+    state = hass.states.get(entity_id)
+    return state.name if state else entity_id
+
+
+def entity_for(hass: HomeAssistant, entity_ids: list[str], key: Any) -> str | None:
+    """Return which of a panel's players a key stands for."""
+    return next(
+        (eid for eid in entity_ids if player_key(hass, eid) == key),
+        None,
+    )
+
+
+def group_members(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Return the speakers of one of Music Assistant's own groups.
+
+    Home Assistant lists them on the group's entity. Where it does not, as
+    it may while the group is silent, Music Assistant is asked. Any other
+    player has no members in this sense.
+    """
+    state = hass.states.get(entity_id)
+    if state is None or not _is_group(state):
+        return []
+    listed = state.attributes.get(ATTR_GROUP_MEMBERS)
+    members = [
+        member
+        for member in (listed if isinstance(listed, (list, tuple)) else [])
+        if isinstance(member, str) and member != entity_id
+    ]
+    if members:
+        return members
+    player = _mass_player(hass, entity_id)
+    registry = er.async_get(hass)
+    for attribute in ("group_members", "group_childs"):
+        player_ids = getattr(player, attribute, None)
+        if not isinstance(player_ids, (list, tuple, set, frozenset)):
+            continue
+        found = [
+            member
+            for player_id in player_ids
+            if isinstance(player_id, str)
+            and (
+                member := registry.async_get_entity_id(
+                    MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, player_id
+                )
+            )
+            and member != entity_id
+        ]
+        if found:
+            return found
+    return []
+
+
+def active_group_of(hass: HomeAssistant, entity_id: str) -> str | None:
+    """Return the Music Assistant group a speaker is playing in, if any.
+
+    Music started on such a speaker by itself takes it out of that group,
+    while the rest of the group plays on: a panel warns about that.
+    """
+    for state in hass.states.async_all(MEDIA_PLAYER_DOMAIN):
+        if (
+            state.entity_id != entity_id
+            and _is_group(state)
+            and state.state in (STATE_PLAYING, STATE_PAUSED, STATE_BUFFERING)
+            and entity_id in group_members(hass, state.entity_id)
+        ):
+            return state.entity_id
+    return None
+
+
 def resolve(
-    hass: HomeAssistant, area_id: str | None, configured: list[str] | None = None
+    hass: HomeAssistant,
+    area_id: str | None,
+    configured: list[str] | None = None,
+    show_group_members: bool = False,
 ) -> list[str]:
     """Return the players for a panel.
 
     Players chosen in the panel's settings are used as they are. Otherwise the
-    panel is offered every Music Assistant player, its own area first.
+    panel is offered every Music Assistant player, its own area first, and
+    within an area a group before single speakers, so that the group is the
+    player a panel starts on.
+
+    Speakers that belong to one of Music Assistant's groups are left out
+    while that group is offered: the group stands for them, and music started
+    on one of them by itself would split the group. A panel set to show them
+    lists them after all.
     """
     if configured:
         return list(configured)[:MAX_MUSIC_PLAYERS]
@@ -124,9 +246,21 @@ def resolve(
         and entry.platform == MUSIC_ASSISTANT_DOMAIN
         and entry.disabled_by is None
     ]
+    groups = {
+        entry.entity_id
+        for entry in entries
+        if (state := hass.states.get(entry.entity_id)) and _is_group(state)
+    }
+    hidden: set[str] = set()
+    if not show_group_members:
+        for group in groups:
+            hidden.update(group_members(hass, group))
+        hidden -= groups
+    entries = [entry for entry in entries if entry.entity_id not in hidden]
     entries.sort(
         key=lambda entry: (
             area_id is None or entity_area(hass, entry) != area_id,
+            entry.entity_id not in groups,
             entry.entity_id,
         )
     )
@@ -135,13 +269,12 @@ def resolve(
 
 def build_panel(hass: HomeAssistant, entity_ids: list[str]) -> dict[str, Any]:
     """Build a panel's music view model: which players it offers, in order."""
-    players = []
-    for entity_id in entity_ids:
-        state = hass.states.get(entity_id)
-        players.append(
-            {"key": opaque_key(entity_id), "name": state.name if state else entity_id}
-        )
-    return {"players": players}
+    return {
+        "players": [
+            {"key": player_key(hass, entity_id), "name": player_name(hass, entity_id)}
+            for entity_id in entity_ids
+        ]
+    }
 
 
 def build_player(
@@ -180,9 +313,9 @@ def build_player(
         "image": _image_url(hass, entity_id, attrs) if active else None,
         "can_group": _can_group(state) and not _is_group(state),
         "joinable": [
-            opaque_key(other) for other in joinable(hass, entity_id, others or [])
+            player_key(hass, other) for other in joinable(hass, entity_id, others or [])
         ],
-        "group": [opaque_key(member) for member in _group_of(hass, state)],
+        "group": [player_key(hass, member) for member in _group_of(hass, state)],
         "leader": _leader_key(hass, state),
     }
 
@@ -206,33 +339,20 @@ def _mass_can_group_with(hass: HomeAssistant, entity_id: str) -> set[str] | None
     a player can lead a group at all. None is returned when Music Assistant
     cannot be asked, for a player of another integration for one.
     """
-    registry = er.async_get(hass)
-    entry = registry.async_get(entity_id)
-    if entry is None or entry.platform != MUSIC_ASSISTANT_DOMAIN:
+    allowed = getattr(_mass_player(hass, entity_id), "can_group_with", None)
+    if not isinstance(allowed, (set, frozenset, list, tuple)):
         return None
-    for config_entry in hass.config_entries.async_entries(MUSIC_ASSISTANT_DOMAIN):
-        if config_entry.entry_id != entry.config_entry_id:
-            continue
-        # Music Assistant's client is not ours: take nothing about it for
-        # granted, and fall back on what Home Assistant says.
-        try:
-            player = config_entry.runtime_data.mass.players.get(entry.unique_id)
-            allowed = player.can_group_with
-        except AttributeError:
-            return None
-        if not isinstance(allowed, (set, frozenset, list, tuple)):
-            return None
-        return {
-            other
-            for player_id in allowed
-            if isinstance(player_id, str)
-            and (
-                other := registry.async_get_entity_id(
-                    MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, player_id
-                )
+    registry = er.async_get(hass)
+    return {
+        other
+        for player_id in allowed
+        if isinstance(player_id, str)
+        and (
+            other := registry.async_get_entity_id(
+                MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, player_id
             )
-        }
-    return None
+        )
+    }
 
 
 def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str]:
@@ -279,7 +399,7 @@ def _leader(hass: HomeAssistant, state: Any) -> str | None:
 def _leader_key(hass: HomeAssistant, state: Any) -> str | None:
     """Return the key of the player that leads this one's group, if another does."""
     leader = _leader(hass, state)
-    return opaque_key(leader) if leader else None
+    return player_key(hass, leader) if leader else None
 
 
 def _group_of(hass: HomeAssistant, state: Any) -> list[str]:
@@ -484,9 +604,7 @@ async def async_handle_command(
 
     Returns the name of the item that was started, for the panel to show.
     """
-    entity_id = next(
-        (eid for eid in entity_ids if opaque_key(eid) == command.get("key")), None
-    )
+    entity_id = entity_for(hass, entity_ids, command.get("key"))
     if entity_id is None:
         raise CommandError("unknown_key")
     state = hass.states.get(entity_id)
@@ -538,7 +656,7 @@ async def async_handle_command(
             (
                 eid
                 for eid in entity_ids
-                if eid != entity_id and opaque_key(eid) == value
+                if eid != entity_id and player_key(hass, eid) == value
             ),
             None,
         )

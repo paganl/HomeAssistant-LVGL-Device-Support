@@ -49,6 +49,21 @@ MUSIC_LIBRARY_LIMIT: Final = 200
 MUSIC_LIBRARY_REFRESH_MINUTES: Final = 30
 MUSIC_ASSISTANT_DOMAIN: Final = "music_assistant"
 
+# The playback watchdog. When a player stops by itself with items left in its
+# queue, the hub moves it on to the next one. It waits a moment first, so
+# that a change of track or of group is not taken for a failure.
+WATCHDOG_SETTLE_SECONDS: Final = 3
+# A stop this soon after a panel's own command is that command's doing.
+WATCHDOG_COMMAND_GRACE_SECONDS: Final = 15
+# Skips this close together count as failures in a row.
+WATCHDOG_WINDOW_SECONDS: Final = 120
+WATCHDOG_MAX_SKIPS: Final = 3
+# A speaker that stays unreachable this long while playing is reported.
+WATCHDOG_UNAVAILABLE_SECONDS: Final = 20
+
+# How many panel commands the hub remembers, for its diagnostics.
+COMMAND_LOG_SIZE: Final = 100
+
 WEATHER_RAIN_HOURS: Final = 4
 # A rain sensor in Buienradar's format gives a value every five minutes;
 # this many are taken together as one bar.
@@ -75,6 +90,11 @@ CONF_PANELS: Final = "panels"
 CONF_PANEL: Final = "panel"
 CONF_CLIMATE: Final = "climate"
 CONF_PLAYERS: Final = "players"
+# Whether a panel also lists the speakers that belong to a Music Assistant
+# group it offers. Left off, the group stands for them.
+CONF_SHOW_GROUP_MEMBERS: Final = "show_group_members"
+# Whether the hub moves a player on when a track fails (global).
+CONF_MUSIC_WATCHDOG: Final = "music_watchdog"
 CONF_LIGHT_AREAS: Final = "light_areas"
 CONF_FAVOURITE_LIGHTS: Final = "favourite_lights"
 

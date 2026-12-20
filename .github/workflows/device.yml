@@ -20,6 +20,8 @@ jobs:
           ./build/panel_headless --lang en --out climate-en.bmp
           ./build/panel_headless --lang nl --out climate-nl.bmp
           ./build/panel_headless --page 1 --out music-en.bmp
+          ./build/panel_headless --page 1 --music-paused 1 --out music-paused-en.bmp
+          ./build/panel_headless --width 320 --height 480 --page 1 --music-paused 1 --out music-paused-small-en.bmp
           ./build/panel_headless --page 1 --music-view 1 --out music-browse-en.bmp
           ./build/panel_headless --page 1 --music-view 2 --out music-players-en.bmp
           ./build/panel_headless --page 2 --out lights-en.bmp

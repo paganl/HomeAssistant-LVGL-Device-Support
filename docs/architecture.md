@@ -112,7 +112,7 @@ A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists
 ### Contract rules
 
 - **One topic per page, not per value:** a page redraws from one consistent payload. Energy is the exception, with slow totals split from fast live power.
-- **Keys, not entity IDs:** `<player>` and every slot name are keys the hub assigns.
+- **Keys, not entity IDs:** `<player>` and every slot name are keys the hub assigns. A player's key is made from its fixed ID (for Music Assistant, the speaker's own), so it survives a change of entity ID or of name.
 - **Shared topics are read-only for devices:** commands always go through `panel/<id>/cmd`, even for a shared player, so the hub knows which panel asked.
 - **Published only if used:** the hub publishes a shared topic only while at least one panel's config references it.
 - **Versioned:** the hello carries the contract version, and the hub rejects versions it does not support.
@@ -280,13 +280,15 @@ Six swipeable pages sit inside a common frame. Each page reads one or two topics
 
 The music page works through Home Assistant's [Music Assistant integration](https://www.home-assistant.io/integrations/music_assistant), so the panel never talks to the Music Assistant server itself.
 
-1. **Pick a player:** the page lists the Music Assistant players the profile allows, with the panel's own room first.
+1. **Pick a player:** the page lists the Music Assistant players the profile allows, with the panel's own room first and groups before single speakers. A group made in Music Assistant stands for its speakers, which are left off the list unless the panel is set to show them.
 2. **Pick what to play:** three tabs, Favourites, Playlists and Radio. Playlists can be filtered by provider.
 3. **Now playing:** art, title, artist, progress, volume and transport controls, with the equaliser animating while the player is playing.
 
 - **Library:** the hub calls [`music_assistant.get_library`](https://www.home-assistant.io/actions/music_assistant.get_library/) for playlists and radio, and again with the favourites filter, then publishes the result once on `shared/media/library`. It refreshes on a timer and when a panel asks.
 - **Playing an item:** the panel sends the item's key and the player's key; the hub calls [`music_assistant.play_media`](https://www.home-assistant.io/actions/music_assistant.play_media/) with the item's Music Assistant URI.
 - **List size:** each list is capped (for example 50 items) so the payload stays small enough for an ESP32. Search is out of scope for the first version.
+- **Watchdog:** the hub moves a player on when it stops by itself with items left in its queue, and reports it to the panels that offer the player as a notification with a code. It reacts to state changes the hub already receives, and reads the queue with `music_assistant.get_queue` only after such a stop. Stops caused by a panel or by an action in Home Assistant are left alone. After three skips in a row it gives up.
+- **Command record:** every command arrives on `panel/<id>/cmd`, so the hub knows which panel asked. It keeps the last 100 in memory and offers them in its diagnostics, since Home Assistant and Music Assistant see every panel as the hub.
 - **Equaliser:** purely decorative. The device animates the bars itself while `state` is `playing` and freezes them when paused; no audio data is sent.
 - **Not built yet:** album and station art, filtering playlists by provider, and the separate sources topic. The current build offers every Music Assistant player to every panel, own room first.
 - **Album and station art:** the hub serves a resized image over HTTP, as for now-playing art.
