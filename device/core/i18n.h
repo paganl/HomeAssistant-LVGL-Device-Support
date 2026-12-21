@@ -8,6 +8,7 @@
 typedef enum {
     STR_WAITING_FOR_HUB,
     STR_UPDATE_REQUIRED,
+    STR_UPDATING,
     STR_OFFLINE,
     STR_ONLINE,
     STR_COMING_SOON,

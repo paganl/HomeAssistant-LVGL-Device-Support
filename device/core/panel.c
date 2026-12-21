@@ -25,6 +25,11 @@ static bool demo;
 static uint32_t ack_timeout;
 static char own_id[64];
 
+static panel_update_t update_handler;
+static void (*ready_handler)(void);
+/* A failed update the hub has not been told about yet. */
+static char update_failure[160];
+
 /* Most intents are answered at once. Starting music is answered only when the
  * player has started, and a radio stream can take a while to connect. */
 #define ACK_TIMEOUT_MS 5000
@@ -62,7 +67,8 @@ const char *panel_status_topic(void)
 void panel_on_connected(void)
 {
     char name[192];
-    char hello[384];
+    char hello[448];
+    char ota[80] = "";
 
     topic(name, sizeof(name), "config");
     transport->subscribe(name, 1);
@@ -74,6 +80,10 @@ void panel_on_connected(void)
     transport->subscribe(name, 1);
     topic(name, sizeof(name), "search");
     transport->subscribe(name, 1);
+    if (update_handler != NULL) {
+        topic(name, sizeof(name), "update");
+        transport->subscribe(name, 1);
+    }
     snprintf(name, sizeof(name), "%s/media/#", shared_prefix);
     transport->subscribe(name, 1);
     snprintf(name, sizeof(name), "%s/weather", shared_prefix);
@@ -93,14 +103,22 @@ void panel_on_connected(void)
     if (config_rev[0] != '\0') {
         snprintf(rev, sizeof(rev), "\"%s\"", config_rev);
     }
+    if (info->ota != NULL && update_handler != NULL) {
+        snprintf(ota, sizeof(ota), ",\"ota\":\"%s\"", info->ota);
+    }
     snprintf(hello, sizeof(hello),
              "{\"contract\":%d,\"hw\":\"%s\",\"fw\":\"%s\",\"screen\":[%d,%d],"
              "\"pages\":[\"climate\",\"music\",\"lights\",\"energy\",\"ev\",\"winder\"],"
-             "\"languages\":[" I18N_LANGUAGES_JSON "],\"config_rev\":%s}",
+             "\"languages\":[" I18N_LANGUAGES_JSON "],\"config_rev\":%s%s}",
              PANEL_CONTRACT_VERSION, info->hardware, info->firmware, info->width, info->height,
-             rev);
+             rev, ota);
     topic(name, sizeof(name), "hello");
     transport->publish(name, hello, 1, false);
+    if (update_failure[0] != '\0') {
+        topic(name, sizeof(name), "update_state");
+        transport->publish(name, update_failure, 1, false);
+        update_failure[0] = '\0';
+    }
     connected = true;
     ui_set_connected(true);
 }
@@ -121,12 +139,75 @@ static void apply_climate(const char *payload, size_t len)
     }
 }
 
+void panel_set_update_handler(panel_update_t handler)
+{
+    update_handler = handler;
+}
+
+void panel_set_ready_handler(void (*handler)(void))
+{
+    ready_handler = handler;
+}
+
+/* Only these characters, and at least one: what a version, an address and a
+ * checksum are made of, and nothing a shell or a JSON string could trip on. */
+static bool made_of(const char *text, const char *allowed, size_t max)
+{
+    size_t length = strlen(text);
+    return length > 0 && length <= max && strspn(text, allowed) == length;
+}
+
+#define VERSION_CHARS "0123456789abcdefghijklmnopqrstuvwxyz.-"
+#define WORD_CHARS "abcdefghijklmnopqrstuvwxyz_"
+
+void panel_report_update_failure(const char *version, const char *error)
+{
+    if (!made_of(version, VERSION_CHARS, 32) || !made_of(error, WORD_CHARS, 32)) {
+        return;
+    }
+    snprintf(update_failure, sizeof(update_failure),
+             "{\"state\":\"failed\",\"version\":\"%s\",\"error\":\"%s\"}", version, error);
+    if (connected) {
+        char name[192];
+        topic(name, sizeof(name), "update_state");
+        transport->publish(name, update_failure, 1, false);
+        update_failure[0] = '\0';
+    }
+}
+
+static void handle_update(const cJSON *request)
+{
+    const cJSON *version = cJSON_GetObjectItemCaseSensitive(request, "version");
+    const cJSON *url = cJSON_GetObjectItemCaseSensitive(request, "url");
+    const cJSON *sha256 = cJSON_GetObjectItemCaseSensitive(request, "sha256");
+    if (update_handler == NULL || !cJSON_IsString(version) || !cJSON_IsString(url) ||
+        !cJSON_IsString(sha256) || !made_of(version->valuestring, VERSION_CHARS, 32)) {
+        return;
+    }
+    if (strcmp(version->valuestring, info->firmware) == 0) {
+        return;
+    }
+    if (strncmp(url->valuestring, "https://", 8) != 0 ||
+        !made_of(url->valuestring,
+                 "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789./:_-", 400) ||
+        strlen(sha256->valuestring) != 64 ||
+        !made_of(sha256->valuestring, "0123456789abcdef", 64) ||
+        !update_handler(version->valuestring, url->valuestring, sha256->valuestring)) {
+        panel_report_update_failure(version->valuestring, "request");
+        return;
+    }
+    ui_toast(tr(STR_UPDATING), false);
+}
+
 static void handle_config(const cJSON *config)
 {
     if (cJSON_GetObjectItemCaseSensitive(config, "error") != NULL) {
         config_rev[0] = '\0';
         ui_show_message(tr(STR_UPDATE_REQUIRED));
         return;
+    }
+    if (ready_handler != NULL) {
+        ready_handler();
     }
     const cJSON *rev = cJSON_GetObjectItemCaseSensitive(config, "rev");
     if (cJSON_IsString(rev) && strcmp(rev->valuestring, config_rev) == 0) {
@@ -316,6 +397,12 @@ void panel_on_message(const char *name, const char *payload, size_t len)
         if (model != NULL) {
             notify_show(model);
             cJSON_Delete(model);
+        }
+    } else if (strcmp(suffix, "update") == 0) {
+        cJSON *request = cJSON_ParseWithLength(payload, len);
+        if (request != NULL) {
+            handle_update(request);
+            cJSON_Delete(request);
         }
     } else if (strcmp(suffix, "ack") == 0) {
         cJSON *ack = cJSON_ParseWithLength(payload, len);

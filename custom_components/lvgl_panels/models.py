@@ -17,6 +17,8 @@ class Panel:
     screen: tuple[int, int]
     pages: list[str] = field(default_factory=list)
     languages: list[str] = field(default_factory=list)
+    # The build the panel takes when it can update itself, else None.
+    ota: str | None = None
     online: bool = False
 
     def as_dict(self) -> dict[str, Any]:
@@ -37,4 +39,5 @@ class Panel:
             screen=(data["screen"][0], data["screen"][1]),
             pages=list(data.get("pages", [])),
             languages=list(data.get("languages", [])),
+            ota=data.get("ota"),
         )

@@ -1,0 +1,12 @@
+# Starts the updater when the panel leaves an update request.
+# Installed by install.sh.
+[Unit]
+Description=Update requests from the LVGL panel
+Documentation=https://github.com/paganl/HomeAssistant-LVGL-Device-Support
+
+[Path]
+PathExists=/var/lib/lvgl-panel/panel/update-request
+Unit=lvgl-panel-update.service
+
+[Install]
+WantedBy=multi-user.target

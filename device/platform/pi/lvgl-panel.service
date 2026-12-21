@@ -19,8 +19,12 @@ StandardOutput=journal
 StandardError=journal
 # Draw straight to the display; no X or Wayland.
 Environment=SDL_VIDEODRIVER=kmsdrm
+# Updates from Home Assistant: the build this system takes, and the folder
+# shared with the updater (lvgl-panel-update).
+Environment=PANEL_OTA=@OTA@
+Environment=PANEL_UPDATE_DIR=/var/lib/lvgl-panel
 EnvironmentFile=/etc/lvgl-panel.env
-ExecStart=/usr/local/bin/lvgl-panel
+ExecStart=/opt/lvgl-panel/current/lvgl-panel
 Restart=always
 RestartSec=3
 

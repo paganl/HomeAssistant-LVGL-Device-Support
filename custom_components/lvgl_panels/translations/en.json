@@ -41,6 +41,39 @@
     },
     "not_a_panel": {
       "message": "Device {device} is not an LVGL panel."
+    },
+    "update_unsupported": {
+      "message": "Panel {panel} cannot be updated from Home Assistant."
+    },
+    "update_offline": {
+      "message": "Panel {panel} is offline, so it cannot be updated now."
+    },
+    "update_in_progress": {
+      "message": "Panel {panel} is already being updated."
+    },
+    "update_no_release": {
+      "message": "Version {version} of the panel app is not on GitHub yet."
+    },
+    "update_unreachable": {
+      "message": "GitHub could not be reached to look up version {version} of the panel app."
+    },
+    "update_no_build": {
+      "message": "Version {version} has no build for this panel's system ({system}). Update it on the panel itself with install.sh."
+    },
+    "update_timeout": {
+      "message": "The panel did not come back with version {version} in time."
+    },
+    "update_download": {
+      "message": "The panel could not download version {version}. Check that it can reach github.com."
+    },
+    "update_checksum": {
+      "message": "The download of version {version} did not match its checksum, so the panel did not install it."
+    },
+    "update_health": {
+      "message": "Version {version} did not reconnect to Home Assistant, so the panel went back to the version it had."
+    },
+    "update_failed": {
+      "message": "The panel could not install version {version} ({reason})."
     }
   },
   "options": {
@@ -222,6 +255,12 @@
         "warning": "Warning",
         "alert": "Alert"
       }
+    }
+  },
+  "issues": {
+    "update_failed": {
+      "title": "Panel {panel} could not be updated",
+      "description": "Panel {panel} was not updated to version {version}: {reason}\n\nIt keeps running the version it had. It is not tried again by itself until Home Assistant restarts. To try now, press Install on the panel's firmware update."
     }
   }
 }

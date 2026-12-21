@@ -1,0 +1,155 @@
+#!/bin/sh
+# Updates the panel on a Raspberry Pi to the release Home Assistant asked for.
+#
+# The panel cannot replace its own program: it runs as an ordinary user. It
+# leaves a request in its folder and systemd starts this script as root
+# (lvgl-panel-update.path). The script downloads the release, checks it,
+# switches to it and restarts the panel. If the new panel does not reach Home
+# Assistant in time, it switches back.
+#
+#   /opt/lvgl-panel/releases/<version>/lvgl-panel   each installed version
+#   /opt/lvgl-panel/current                         link to the one in use
+#   /var/lib/lvgl-panel/panel/update-request        from the panel: version,
+#                                                   address and checksum
+#   /var/lib/lvgl-panel/panel/healthy               from the panel: the version
+#                                                   that reached Home Assistant
+#   /var/lib/lvgl-panel/result                      the outcome, for the panel
+#
+# The request comes over MQTT, so it is not trusted: only releases under
+# SOURCE are downloaded, and only what matches the checksum is installed.
+set -u
+
+ROOT="${LVGL_PANEL_ROOT:-/opt/lvgl-panel}"
+STATE="${LVGL_PANEL_STATE:-/var/lib/lvgl-panel}"
+SOURCE="${LVGL_PANEL_SOURCE:-https://github.com/paganl/HomeAssistant-LVGL-Device-Support/releases/download/}"
+RESTART="${LVGL_PANEL_RESTART:-systemctl restart lvgl-panel.service}"
+HEALTH_SECONDS="${LVGL_PANEL_HEALTH_SECONDS:-60}"
+PROTOCOL="${LVGL_PANEL_PROTOCOL:-=https}"
+
+REQUEST="$STATE/panel/update-request"
+HEALTHY="$STATE/panel/healthy"
+WORK="$ROOT/download"
+
+say() {
+    echo "lvgl-panel-update: $*"
+}
+
+# Record the outcome where the panel reads it. $1 is "ok" or "failed".
+result() {
+    printf '%s %s %s\n' "$1" "$2" "${3:-}" > "$STATE/result.tmp" &&
+        mv -f "$STATE/result.tmp" "$STATE/result"
+}
+
+fail() {
+    say "update to $version failed: $2"
+    rm -rf "$WORK"
+    result failed "$version" "$1"
+    exit 1
+}
+
+# Point "current" at a release in one step, so there is always a panel to start.
+switch_to() {
+    ln -sfn "$1" "$ROOT/current.new" && mv -fT "$ROOT/current.new" "$ROOT/current"
+}
+
+if [ ! -f "$REQUEST" ] || [ -L "$REQUEST" ]; then
+    # Nothing to do. Remove whatever is there, or systemd would start this again.
+    rm -rf "$REQUEST"
+    exit 0
+fi
+version="$(sed -n 1p "$REQUEST")"
+url="$(sed -n 2p "$REQUEST")"
+checksum="$(sed -n 3p "$REQUEST")"
+rm -rf "$REQUEST"
+
+case "$version" in
+    "" | *[!0-9a-z.-]* | .* | -*)
+        version=unknown
+        fail request "the version is not valid"
+        ;;
+esac
+if [ "${#version}" -gt 32 ]; then
+    version=unknown
+    fail request "the version is not valid"
+fi
+case "$checksum" in
+    *[!0-9a-f]*) fail request "the checksum is not valid" ;;
+esac
+[ "${#checksum}" -eq 64 ] || fail request "the checksum is not valid"
+case "$url" in
+    *[!A-Za-z0-9./:_-]* | *..*) fail request "the address is not valid" ;;
+    "$SOURCE"*) ;;
+    *) fail request "the address is not under $SOURCE" ;;
+esac
+
+previous="$(readlink "$ROOT/current" 2>/dev/null || true)"
+if [ "$previous" = "releases/$version" ]; then
+    say "$version is already installed"
+    result ok "$version"
+    exit 0
+fi
+
+say "downloading $version"
+rm -rf "$WORK"
+mkdir -p "$WORK/release" "$ROOT/releases" || fail unpack "cannot create $WORK"
+curl --fail --silent --show-error --location --proto "$PROTOCOL" --proto-redir "$PROTOCOL" \
+    --retry 2 --connect-timeout 30 --max-time 600 --max-filesize 100000000 \
+    --output "$WORK/release.tar.gz" "$url" || fail download "cannot download $url"
+echo "$checksum  $WORK/release.tar.gz" | sha256sum --check --status ||
+    fail checksum "the download does not match its checksum"
+tar -xzf "$WORK/release.tar.gz" -C "$WORK/release" --no-same-owner --no-same-permissions ||
+    fail unpack "cannot unpack the release"
+program="$WORK/release/lvgl-panel"
+if [ ! -f "$program" ] || [ -L "$program" ]; then
+    fail unpack "the release holds no panel program"
+fi
+chown -R root:root "$WORK/release"
+chmod 755 "$program"
+# A build for another system fails here and not on the screen.
+if ! ldd "$program" > "$WORK/libraries" 2>&1 || grep -q "not found" "$WORK/libraries"; then
+    fail libraries "the release does not run on this system"
+fi
+
+rm -rf "$ROOT/releases/$version"
+mv "$WORK/release" "$ROOT/releases/$version" || fail unpack "cannot install the release"
+rm -rf "$WORK"
+
+say "switching to $version"
+rm -f "$HEALTHY"
+switch_to "releases/$version" || fail unpack "cannot switch to the release"
+$RESTART
+
+waited=0
+while [ "$waited" -lt "$HEALTH_SECONDS" ]; do
+    sleep 1
+    waited=$((waited + 1))
+    reached=""
+    if [ -f "$HEALTHY" ] && [ ! -L "$HEALTHY" ]; then
+        read -r reached < "$HEALTHY" || true
+    fi
+    if [ "$reached" = "$version" ]; then
+        say "$version is running"
+        result ok "$version"
+        # Keep this version and the one before it; remove the rest.
+        for release in "$ROOT"/releases/*; do
+            case "releases/${release##*/}" in
+                "releases/$version" | "$previous") ;;
+                *) rm -rf "$release" ;;
+            esac
+        done
+        exit 0
+    fi
+done
+
+say "$version did not reach Home Assistant in $HEALTH_SECONDS seconds"
+if [ -n "$previous" ] && [ -x "$ROOT/$previous/lvgl-panel" ]; then
+    say "going back to $previous"
+    switch_to "$previous"
+    result failed "$version" health
+    $RESTART
+    rm -rf "$ROOT/releases/$version"
+else
+    # Nothing to go back to: leave the new version in place.
+    result failed "$version" health
+fi
+exit 1

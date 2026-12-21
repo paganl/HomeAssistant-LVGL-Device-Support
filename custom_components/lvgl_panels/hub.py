@@ -64,6 +64,7 @@ from .const import (
     PANEL_ID_PATTERN,
     RESEND_SECONDS,
     SIGNAL_PANEL_ADDED,
+    SIGNAL_PANEL_UPDATABLE,
     SIGNAL_PANEL_UPDATED,
     STATUS_ONLINE,
     STORAGE_KEY,
@@ -86,6 +87,7 @@ from .pages import (
 )
 from .pages.common import CommandDone, CommandError, opaque_key
 from .topics import Topics
+from .updates import OTA_TARGET_PATTERN, PanelUpdater
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -100,6 +102,16 @@ HELLO_SCHEMA = vol.Schema(
         vol.Optional("pages", default=list): [vol.All(str, vol.Length(max=32))],
         vol.Optional("languages", default=list): [vol.All(str, vol.Length(max=16))],
         vol.Optional("config_rev"): vol.Any(str, None),
+        vol.Optional("ota"): vol.Any(str, None),
+    },
+    extra=vol.REMOVE_EXTRA,
+)
+
+UPDATE_STATE_SCHEMA = vol.Schema(
+    {
+        vol.Required("state"): "failed",
+        vol.Required("version"): vol.All(str, vol.Length(min=1, max=32)),
+        vol.Required("error"): vol.All(str, vol.Match(r"^[a-z_]{1,32}$")),
     },
     extra=vol.REMOVE_EXTRA,
 )
@@ -117,6 +129,7 @@ class PanelHub:
         self.topics = Topics(base_topic)
         self.panels: dict[str, Panel] = {}
         self.library = music.MusicLibrary(hass)
+        self.updater = PanelUpdater(hass, self)
         self._store: Store[dict[str, Any]] = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._unsubscribers: list[Callable[[], None]] = []
         # Per panel: the entities behind each page, and the listener on them.
@@ -157,6 +170,7 @@ class PanelHub:
 
     async def async_start(self) -> None:
         """Load known panels and subscribe to panel topics."""
+        await self.updater.async_start()
         stored = await self._store.async_load()
         for data in (stored or {}).get("panels", []):
             panel = Panel.from_dict(data)
@@ -165,6 +179,7 @@ class PanelHub:
             (self.topics.hello_filter, self._handle_hello),
             (self.topics.status_filter, self._handle_status),
             (self.topics.cmd_filter, self._handle_command),
+            (self.topics.update_state_filter, self._handle_update_state),
         ):
             self._unsubscribers.append(
                 await mqtt.async_subscribe(self.hass, topic, handler)
@@ -211,6 +226,7 @@ class PanelHub:
 
     async def async_stop(self) -> None:
         """Unsubscribe from panel topics and persist the known panels."""
+        self.updater.async_stop()
         while self._unsubscribers:
             self._unsubscribers.pop()()
         for panel_id in list(self._trackers):
@@ -239,6 +255,7 @@ class PanelHub:
         """Forget a panel and clear its retained topics."""
         if self.panels.pop(panel_id, None) is None:
             return
+        self.updater.async_forget(panel_id)
         self._stop_panel(panel_id)
         self._update_shared_players()
         self._update_shared_rooms()
@@ -291,6 +308,23 @@ class PanelHub:
         if panel.online != online:
             panel.online = online
             async_dispatcher_send(self.hass, SIGNAL_PANEL_UPDATED.format(panel_id))
+        if online:
+            self.updater.async_check(panel_id)
+
+    @callback
+    def _handle_update_state(self, msg: mqtt.ReceiveMessage) -> None:
+        """Pass on a panel's report that its update failed."""
+        panel_id = self.topics.panel_id_from(msg.topic)
+        if panel_id is None or panel_id not in self.panels:
+            return
+        try:
+            report = UPDATE_STATE_SCHEMA(json.loads(msg.payload))
+        except (ValueError, TypeError, vol.Invalid) as err:
+            _LOGGER.warning(
+                "Ignoring malformed update report from %s: %s", panel_id, err
+            )
+            return
+        self.updater.async_failed(panel_id, report["version"], report["error"])
 
     async def _handle_hello(self, msg: mqtt.ReceiveMessage) -> None:
         """Register or update a panel that announced itself."""
@@ -305,6 +339,7 @@ class PanelHub:
             return
 
         existing = self.panels.get(panel_id)
+        ota = hello.get("ota")
         panel = Panel(
             panel_id=panel_id,
             contract=hello["contract"],
@@ -313,6 +348,7 @@ class PanelHub:
             screen=(hello["screen"][0], hello["screen"][1]),
             pages=hello["pages"],
             languages=hello["languages"],
+            ota=ota if ota and OTA_TARGET_PATTERN.match(ota) else None,
             online=True,
         )
         self.panels[panel_id] = panel
@@ -324,6 +360,9 @@ class PanelHub:
             async_dispatcher_send(self.hass, SIGNAL_PANEL_ADDED, panel_id)
         else:
             async_dispatcher_send(self.hass, SIGNAL_PANEL_UPDATED.format(panel_id))
+        if panel.ota is not None and (existing is None or existing.ota is None):
+            async_dispatcher_send(self.hass, SIGNAL_PANEL_UPDATABLE, panel_id)
+        self.updater.async_hello(panel)
 
         config = self.build_config(panel)
         if "rev" not in config or config["rev"] != hello.get("config_rev"):

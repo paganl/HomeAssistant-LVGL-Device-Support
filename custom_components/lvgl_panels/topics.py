@@ -3,7 +3,7 @@
 All topics live under a configurable base topic so the platform cannot collide
 with other software on the same broker:
 
-    <base>/panel/<id>/status|hello|config|cmd|ack|state/<page>
+    <base>/panel/<id>/status|hello|config|cmd|ack|state/<page>|update|update_state
     <base>/shared/...
 """
 
@@ -32,6 +32,15 @@ class Topics:
     def cmd_filter(self) -> str:
         """Subscription filter for panel commands."""
         return f"{self.base}/panel/+/cmd"
+
+    @property
+    def update_state_filter(self) -> str:
+        """Subscription filter for what panels report about their updates."""
+        return f"{self.base}/panel/+/update_state"
+
+    def update(self, panel_id: str) -> str:
+        """Topic that tells a panel which release to install. Not retained."""
+        return f"{self.base}/panel/{panel_id}/update"
 
     def state(self, panel_id: str, page: str) -> str:
         """Retained view-model topic for one page of a panel."""
