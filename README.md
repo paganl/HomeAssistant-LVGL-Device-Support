@@ -127,7 +127,7 @@ The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust 
 ### Releasing a version
 
 1. Set the same version in `custom_components/lvgl_panels/manifest.json` and `device/core/version.h`, and merge that.
-2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. Or create the release with that tag on GitHub's website.
 
 The **Release** workflow checks that the three agree, builds the panel for each system and publishes a GitHub release with the builds and their checksums. HACS offers the release as the new version of the integration.
 
@@ -271,14 +271,15 @@ Speakers can be made to play the same music in step, as with "Group members" in 
 - The tick changes when Home Assistant reports the new group, usually within a second. Until then the box shows that the change is under way.
 - The view of what is playing shows the size of the group beside the player's name, for example "Living room +1".
 - A panel can group only the players it offers.
+- A group made in Music Assistant is a player like any other. With it chosen, the view offers the other players to play in step with it, and to take out again. The speakers the group is made of are not listed: they always play with it. Another group is never offered, as a group follows nobody.
 
 How it works:
 
-1. Each player's state carries `can_group` (the player supports grouping), `group` (the keys of the players in step with it) and `leader` (the key of the player that leads its group, if another does).
+1. Each player's state carries `can_group` (the player can take others along), `joinable` (the keys of the players that can be put in step with it), `group` (the keys of the players in step with it now, without the speakers a Music Assistant group is made of) and `leader` (the key of the player it follows, if it follows another).
 2. `join` and `unjoin` become Home Assistant's `media_player.join` and `media_player.unjoin`. If the player on show itself follows another, the newcomer joins that group's leader.
 3. Which speakers can play together is up to Music Assistant: as a rule only speakers of the same kind. If it refuses, the panel shows its message.
 
-Groups made in Music Assistant as group players appear as ordinary players and need none of this.
+Whether a Music Assistant group can take other players along is up to Music Assistant and the kind of group. Where it cannot, the view is not offered for that group.
 
 ### When a track fails
 

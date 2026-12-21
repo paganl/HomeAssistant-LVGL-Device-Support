@@ -584,3 +584,213 @@ async def test_group_speakers_come_from_music_assistant(
 
     names = [p["name"] for p in _published(mqtt_mock, MUSIC_TOPIC)[-1]["players"]]
     assert names == ["Group Living Room", "Living Room", "Office"]
+
+
+GROUPING = 524288  # MediaPlayerEntityFeature.GROUPING
+
+
+def _player_topic(entity_id: str) -> str:
+    return f"lvgl/shared/media/{_key(entity_id)}/state"
+
+
+def _music_assistant_knows(hass: HomeAssistant, players: dict[str, dict]) -> None:
+    """Have Music Assistant's own record say what each player is."""
+    entry = hass.config_entries.async_entries("music_assistant")[0]
+    entry.runtime_data = SimpleNamespace(
+        mass=SimpleNamespace(
+            players=SimpleNamespace(
+                get=lambda player_id: (
+                    SimpleNamespace(**players[player_id])
+                    if player_id in players
+                    else None
+                )
+            )
+        )
+    )
+
+
+def _living_room_group(hass: HomeAssistant, office_in_step: bool = False) -> None:
+    """Set the group and the office as Music Assistant reports them.
+
+    The group is made of the kitchen and the living room. The office is
+    another speaker, which can be in step with the group for now.
+    """
+    _music_assistant_knows(
+        hass,
+        {
+            "group_living_room": {
+                "static_group_members": ["kitchen", "living_room"],
+                "can_group_with": {"office"},
+            },
+            "office": {
+                "can_group_with": {"kitchen", "living_room"},
+                "synced_to": None,
+                "active_group": "group_living_room" if office_in_step else None,
+            },
+        },
+    )
+    members = [KITCHEN, LIVING, *([OFFICE] if office_in_step else [])]
+    hass.states.async_set(
+        GROUP,
+        "playing",
+        _attrs("group_living_room", group_members=members, supported_features=GROUPING)
+        | TRACK
+        | {"mass_player_type": "group"},
+    )
+    hass.states.async_set(
+        OFFICE,
+        "playing" if office_in_step else "idle",
+        _attrs("office", supported_features=GROUPING)
+        | ({"group_members": members} if office_in_step else {}),
+    )
+
+
+async def _command(hass: HomeAssistant, mqtt_mock, **command) -> dict:
+    mqtt_mock.async_publish.reset_mock()
+    async_fire_mqtt_message(
+        hass, f"{PANEL}/cmd", json.dumps({"id": "c1", "page": "music"} | command)
+    )
+    await hass.async_block_till_done()
+    return _published(mqtt_mock, f"{PANEL}/ack")[-1]
+
+
+async def test_group_takes_other_players_along(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A chosen group offers the other players, never its own speakers."""
+    _add_players(hass)
+    await _setup(hass, config_entry)
+    join = async_mock_service(hass, "media_player", "join")
+    _living_room_group(hass)
+    await hass.async_block_till_done()
+    await _tick(hass)
+
+    group = _published(mqtt_mock, _player_topic(GROUP))[-1]
+    assert group["can_group"] is True
+    assert group["joinable"] == [_key(OFFICE)]
+    assert group["group"] == []
+    assert group["leader"] is None
+    # The office is offered the group's speakers by Music Assistant, but they
+    # are not this panel's to offer, and a group follows nobody.
+    office = _published(mqtt_mock, _player_topic(OFFICE))[-1]
+    assert _key(GROUP) not in office["joinable"]
+
+    ack = await _command(
+        hass, mqtt_mock, key=_key(GROUP), action="join", value=_key(OFFICE)
+    )
+    assert ack["ok"] is True
+    # Only the newcomer is named: the group's own speakers are part of it.
+    assert join[0].data == {"entity_id": GROUP, "group_members": [OFFICE]}
+
+
+async def test_player_in_step_with_a_group_can_leave(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """A speaker put in step with a group shows as such, and can be taken out."""
+    _add_players(hass)
+    await _setup(hass, config_entry)
+    unjoin = async_mock_service(hass, "media_player", "unjoin")
+    _living_room_group(hass, office_in_step=True)
+    await hass.async_block_till_done()
+    await _tick(hass)
+
+    group = _published(mqtt_mock, _player_topic(GROUP))[-1]
+    assert group["group"] == [_key(OFFICE)]
+    office = _published(mqtt_mock, _player_topic(OFFICE))[-1]
+    assert office["leader"] == _key(GROUP)
+    # It is still a player of its own on the panel.
+    names = [p["name"] for p in _published(mqtt_mock, MUSIC_TOPIC)[-1]["players"]]
+    assert names == ["Group Living Room", "Office"]
+
+    ack = await _command(
+        hass, mqtt_mock, key=_key(GROUP), action="unjoin", value=_key(OFFICE)
+    )
+    assert ack["ok"] is True
+    assert unjoin[0].data == {"entity_id": OFFICE}
+
+
+async def test_join_asked_of_a_follower_goes_to_its_group(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """With a follower chosen, a newcomer joins the group it follows."""
+    _add_players(hass)
+    entity_reg = er.async_get(hass)
+    entity_reg.async_get_or_create(
+        "media_player",
+        "music_assistant",
+        "patio",
+        suggested_object_id="patio",
+        config_entry=hass.config_entries.async_entries("music_assistant")[0],
+    )
+    hass.states.async_set(
+        "media_player.patio",
+        "idle",
+        {"friendly_name": "Patio", "supported_features": GROUPING},
+    )
+    await _setup(hass, config_entry)
+    join = async_mock_service(hass, "media_player", "join")
+    _living_room_group(hass, office_in_step=True)
+    await hass.async_block_till_done()
+    await _tick(hass)
+
+    ack = await _command(
+        hass,
+        mqtt_mock,
+        key=_key(OFFICE),
+        action="join",
+        value=opaque_key("music_assistant:patio"),
+    )
+    assert ack["ok"] is False and ack["error"] == "unsupported"
+    assert not join
+
+    # Once Music Assistant lets the patio follow the group, it joins it,
+    # next to the office.
+    _music_assistant_knows(
+        hass,
+        {
+            "group_living_room": {
+                "static_group_members": ["kitchen", "living_room"],
+                "can_group_with": {"office", "patio"},
+            },
+            "office": {"synced_to": None, "active_group": "group_living_room"},
+        },
+    )
+    ack = await _command(
+        hass,
+        mqtt_mock,
+        key=_key(OFFICE),
+        action="join",
+        value=opaque_key("music_assistant:patio"),
+    )
+    assert ack["ok"] is True
+    assert join[0].data == {
+        "entity_id": GROUP,
+        "group_members": [OFFICE, "media_player.patio"],
+    }
+
+
+async def test_group_without_a_list_goes_by_its_speakers(
+    hass: HomeAssistant, mqtt_mock, config_entry
+) -> None:
+    """Where Music Assistant names no followers for a group, its speakers' count."""
+    _add_players(hass)
+    await _setup(hass, config_entry)
+    _living_room_group(hass)
+    _music_assistant_knows(
+        hass,
+        {
+            "group_living_room": {
+                "static_group_members": ["kitchen", "living_room"],
+                "can_group_with": set(),
+            },
+            "kitchen": {"can_group_with": {"living_room", "office"}},
+        },
+    )
+    await hass.async_block_till_done()
+    hass.states.async_set(
+        OFFICE, "paused", _attrs("office", supported_features=GROUPING)
+    )
+    await hass.async_block_till_done()
+    await _tick(hass)
+    group = _published(mqtt_mock, _player_topic(GROUP))[-1]
+    assert group["joinable"] == [_key(OFFICE)]

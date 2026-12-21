@@ -83,7 +83,8 @@ ACTION_MUTE = "mute"
 ACTION_JOIN = "join"
 ACTION_UNJOIN = "unjoin"
 # Music Assistant marks its own groups (sync groups, universal groups) with
-# this attribute. A group is a player to choose, not one to add to a group.
+# this attribute. A group is a player like any other: one to choose, and one
+# that others can be put in step with. It is never added to another player.
 ATTR_MASS_PLAYER_TYPE = "mass_player_type"
 MASS_PLAYER_TYPE_GROUP = "group"
 SIMPLE_ACTIONS = {
@@ -202,6 +203,40 @@ def group_members(hass: HomeAssistant, entity_id: str) -> list[str]:
     return []
 
 
+def _entities_of(hass: HomeAssistant, player_ids: Any, skip: str) -> list[str]:
+    """Return the entities of Music Assistant player IDs, without one."""
+    if not isinstance(player_ids, (list, tuple, set, frozenset)):
+        return []
+    registry = er.async_get(hass)
+    return [
+        member
+        for player_id in player_ids
+        if isinstance(player_id, str)
+        and (
+            member := registry.async_get_entity_id(
+                MEDIA_PLAYER_DOMAIN, MUSIC_ASSISTANT_DOMAIN, player_id
+            )
+        )
+        and member != skip
+    ]
+
+
+def own_speakers(hass: HomeAssistant, entity_id: str) -> list[str]:
+    """Return the speakers a Music Assistant group is made of.
+
+    These were chosen in Music Assistant and cannot leave the group: the
+    group stands for them. A speaker that was only put in step with the
+    group for now is not one of them. Music Assistant says which is which;
+    where it does not, every speaker in the group counts as its own.
+    """
+    static = _entities_of(
+        hass,
+        getattr(_mass_player(hass, entity_id), "static_group_members", None),
+        entity_id,
+    )
+    return static or group_members(hass, entity_id)
+
+
 def active_group_of(hass: HomeAssistant, entity_id: str) -> str | None:
     """Return the Music Assistant group a speaker is playing in, if any.
 
@@ -232,10 +267,11 @@ def resolve(
     within an area a group before single speakers, so that the group is the
     player a panel starts on.
 
-    Speakers that belong to one of Music Assistant's groups are left out
+    Speakers that one of Music Assistant's groups is made of are left out
     while that group is offered: the group stands for them, and music started
     on one of them by itself would split the group. A panel set to show them
-    lists them after all.
+    lists them after all. A speaker that is only in step with a group for
+    now stays in the list.
     """
     if configured:
         return list(configured)[:MAX_MUSIC_PLAYERS]
@@ -254,7 +290,7 @@ def resolve(
     hidden: set[str] = set()
     if not show_group_members:
         for group in groups:
-            hidden.update(group_members(hass, group))
+            hidden.update(own_speakers(hass, group))
         hidden -= groups
     entries = [entry for entry in entries if entry.entity_id not in hidden]
     entries.sort(
@@ -288,7 +324,7 @@ def build_player(
     Radio streams often report no title. While something is playing without
     one, the station's name is used, or else the name of the item last
     started from a panel. A player that is buffering counts as playing.
-    `others` are the players that could be added to this one's group.
+    `others` are the players that could be put in step with this one.
     """
     state = hass.states.get(entity_id)
     if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
@@ -311,7 +347,7 @@ def build_player(
         "volume": round(volume * 100) if volume is not None else None,
         "muted": bool(attrs.get(ATTR_MEDIA_VOLUME_MUTED)),
         "image": _image_url(hass, entity_id, attrs) if active else None,
-        "can_group": _can_group(state) and not _is_group(state),
+        "can_group": _can_group(state),
         "joinable": [
             player_key(hass, other) for other in joinable(hass, entity_id, others or [])
         ],
@@ -356,28 +392,38 @@ def _mass_can_group_with(hass: HomeAssistant, entity_id: str) -> set[str] | None
 
 
 def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str]:
-    """Return which of the other players can be added to this one's group.
+    """Return which of the other players can be put in step with this one.
 
-    The player must be able to lead a group, and not be one of Music
-    Assistant's own groups. Music Assistant then says which
-    players can follow it. Where it cannot be asked, any player that can be
-    grouped itself is offered. One of Music Assistant's groups is never
-    offered: it is a player of its own.
+    This player is the one chosen on the panel: a single speaker, or one of
+    Music Assistant's groups, which is a player like any other. It must be
+    able to take others along. Never offered are:
+
+    - the speakers a chosen group is made of: they play with it already;
+    - another of Music Assistant's groups: a group does not follow a player.
+
+    Music Assistant then says which players can follow. For a group that it
+    says nothing for, those that can follow one of the group's own speakers
+    can. Where it cannot be asked, any player that can be grouped is offered.
     """
     state = hass.states.get(entity_id)
     if (
         state is None
         or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
         or not _can_group(state)
-        or _is_group(state)
     ):
         return []
+    own = own_speakers(hass, entity_id)
     allowed = _mass_can_group_with(hass, entity_id)
+    if not allowed and own:
+        of_speakers = [_mass_can_group_with(hass, speaker) for speaker in own]
+        if any(found is not None for found in of_speakers):
+            allowed = set().union(*(found or set() for found in of_speakers))
     found = []
     for other in others:
         other_state = hass.states.get(other)
         if (
             other == entity_id
+            or other in own
             or other_state is None
             or other_state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN)
             or _is_group(other_state)
@@ -389,7 +435,21 @@ def joinable(hass: HomeAssistant, entity_id: str, others: list[str]) -> list[str
 
 
 def _leader(hass: HomeAssistant, state: Any) -> str | None:
-    """Return the player that leads this one's group, if another does."""
+    """Return the player this one follows, if it follows another.
+
+    Music Assistant names it: the player it is in step with, or the group it
+    is playing in. Otherwise it is the first of the players Home Assistant
+    lists as playing together.
+    """
+    if _is_group(state):
+        return None
+    player = _mass_player(hass, state.entity_id)
+    for attribute in ("synced_to", "active_group"):
+        followed = _entities_of(
+            hass, [getattr(player, attribute, None)], state.entity_id
+        )
+        if followed:
+            return followed[0]
     members = state.attributes.get(ATTR_GROUP_MEMBERS)
     if not _group_of(hass, state) or members[0] == state.entity_id:
         return None
@@ -397,26 +457,27 @@ def _leader(hass: HomeAssistant, state: Any) -> str | None:
 
 
 def _leader_key(hass: HomeAssistant, state: Any) -> str | None:
-    """Return the key of the player that leads this one's group, if another does."""
+    """Return the key of the player this one follows, if it follows another."""
     leader = _leader(hass, state)
     return player_key(hass, leader) if leader else None
 
 
 def _group_of(hass: HomeAssistant, state: Any) -> list[str]:
-    """Return the other players that play in step with this one.
+    """Return the other players that were put in step with this one.
 
-    One of Music Assistant's own groups lists its members the same way. It
-    is a player of its own, set up in Music Assistant: it is in step with
-    nobody, and nobody is in step with it.
+    For one of Music Assistant's groups these are the speakers added to it
+    for now, not the ones it is made of. No group is ever among them.
     """
     members = state.attributes.get(ATTR_GROUP_MEMBERS)
-    if not isinstance(members, (list, tuple)) or _is_group(state):
+    if not isinstance(members, (list, tuple)):
         return []
+    own = own_speakers(hass, state.entity_id) if _is_group(state) else []
     return [
         member
         for member in members
         if isinstance(member, str)
         and member != state.entity_id
+        and member not in own
         and not ((other := hass.states.get(member)) and _is_group(other))
     ]
 
@@ -669,7 +730,9 @@ async def async_handle_command(
         ):
             raise CommandError("unavailable")
         if action == ACTION_UNJOIN:
-            if _is_group(other_state):
+            # A group is not in step with anything, and the speakers a group
+            # is made of cannot leave it.
+            if _is_group(other_state) or other in own_speakers(hass, entity_id):
                 raise CommandError("unsupported")
             service, data = SERVICE_UNJOIN, {ATTR_ENTITY_ID: other}
         else:
@@ -681,10 +744,23 @@ async def async_handle_command(
             if other not in joinable(hass, leader, [other]):
                 _LOGGER.info("%s cannot take %s into its group", leader, other)
                 raise CommandError("unsupported")
+            # Those already in step with the leader stay; the speakers a
+            # group is made of are not named, they are part of it anyway.
+            leader_state = hass.states.get(leader)
+            own = own_speakers(hass, leader)
             group = [
                 member
-                for member in [entity_id, *_group_of(hass, state)]
-                if member != leader
+                for member in dict.fromkeys(
+                    [
+                        *_group_of(hass, leader_state),
+                        *(
+                            [entity_id, *_group_of(hass, state)]
+                            if leader != entity_id
+                            else []
+                        ),
+                    ]
+                )
+                if member != leader and member not in own
             ]
             service = SERVICE_JOIN
             data = {
