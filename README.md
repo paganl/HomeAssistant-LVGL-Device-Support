@@ -47,7 +47,7 @@ In daily use on one Raspberry Pi with the official 7-inch touchscreen. Still you
 | Device app: desktop simulator | Runs on macOS and Linux |
 | Device app: Raspberry Pi (full screen at boot, touch, backlight, rotation) | Running on a Pi with the official 7-inch touchscreen at 800 x 480; other screens untried |
 | Device app: ESP32 platform layer | An ESPHome component for the Guition JC3248W535 (320 x 480), running on the board, with every page laid out for its small screen |
-| Device app: updates over the air | Not started; a Pi is updated with `git pull` and the install script |
+| Device app: updates over the air | A Raspberry Pi panel follows the integration's version by itself, with rollback; not yet tried on a Pi. ESP32 panels are updated from ESPHome |
 
 ## Prerequisites
 
@@ -101,17 +101,35 @@ The simulator opens the panel in an 800 x 480 window and talks to your broker li
 
 ### Updating
 
-Most changes touch one side only; a change to what the hub and the panels exchange touches both.
+The integration and the panel app are released together, under one version number.
 
 - **Integration:** update **LVGL Panels** in HACS and restart Home Assistant.
-- **Raspberry Pi panel:**
+- **Raspberry Pi panel:** nothing to do. About half a minute after Home Assistant has started, the hub tells each Pi panel on an older version to fetch the release of the integration's version from GitHub. The panel shows "Updating the panel", restarts on the new version within a minute or two and keeps its settings. Each Pi panel has a **Firmware** update entity that shows both versions and the progress.
+- **ESP32 panel:** press Install in ESPHome.
 
-  ```bash
-  cd ~/HomeAssistant-LVGL-Device-Support && git pull
-  cd device && sudo platform/pi/install.sh
-  ```
+What to know about Pi updates:
 
-  The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust the first line if you cloned somewhere else.
+- **Internet:** the Pi downloads from github.com itself.
+- **Rollback:** if the new version does not reach Home Assistant within a minute, the panel goes back to the version it had. Home Assistant then shows a repair notice with the reason, and does not try again until it restarts or you press **Install** on the panel's Firmware update.
+- **Systems:** releases hold builds for 64-bit Raspberry Pi OS Bookworm and Trixie. A panel on another system gets the repair notice and is updated by hand, as below.
+- **One-time step:** a panel installed before version 0.2.0 needs the script below run once, which adds the updater.
+- **Scope:** only the panel app is updated, not the Pi's operating system, and not the updater itself.
+
+To install what is in your checkout instead, for a version that has no release or a change of your own:
+
+```bash
+cd ~/HomeAssistant-LVGL-Device-Support && git pull
+cd device && sudo platform/pi/install.sh
+```
+
+The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust the first line if you cloned somewhere else. The hub never takes a panel back to an older version, so a panel built this way stays as it is until the integration is newer.
+
+### Releasing a version
+
+1. Set the same version in `custom_components/lvgl_panels/manifest.json` and `device/core/version.h`, and merge that.
+2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+The **Release** workflow checks that the three agree, builds the panel for each system and publishes a GitHub release with the builds and their checksums. HACS offers the release as the new version of the integration.
 
 ## Settings
 

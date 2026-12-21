@@ -3,7 +3,7 @@ rules:
   action-setup: done
   appropriate-polling:
     status: exempt
-    comment: The integration is push-only over MQTT and never polls.
+    comment: The integration is push-only over MQTT and never polls. It reads a release's checksums from GitHub once per version.
   brands: done
   common-modules: done
   config-flow-test-coverage: done

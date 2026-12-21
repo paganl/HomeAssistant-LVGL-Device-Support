@@ -1,0 +1,14 @@
+# Installs the release the panel asked for, as root, and goes back to the
+# previous one if the new panel does not reach Home Assistant.
+# Installed by install.sh; started by lvgl-panel-update.path.
+[Unit]
+Description=Update the LVGL panel
+Documentation=https://github.com/paganl/HomeAssistant-LVGL-Device-Support
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lvgl-panel-update
+ProtectHome=yes
+PrivateTmp=yes

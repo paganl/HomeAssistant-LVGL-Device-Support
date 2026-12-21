@@ -85,14 +85,16 @@ All topics sit under a configurable base topic (default `lvgl`), so `panel/<id>/
 | Topic | Direction | Retained | Carries |
 | --- | --- | --- | --- |
 | `panel/<id>/status` | Device to hub | Yes | `online` or `offline`, set by last-will |
-| `panel/<id>/hello` | Device to hub | No | Contract version, hardware, firmware, screen size, pages, languages, config revision |
+| `panel/<id>/hello` | Device to hub | No | Contract version, hardware, firmware, screen size, pages, languages, config revision, and the build it takes if it can update itself |
 | `panel/<id>/config` | Hub to device | Yes | Pages, slot mappings, shared topics to subscribe to, language, theme, timezone |
 | `panel/<id>/state/<page>` | Hub to device | Yes | One view model per page |
 | `panel/<id>/cmd` | Device to hub | No | Intents, with a correlation ID |
 | `panel/<id>/ack` | Hub to device | No | Command results |
 | `panel/<id>/state/display` | Hub to device | Yes | Active display mode: brightness, idle timeout, idle behaviour |
+| `panel/<id>/update` | Hub to device | No | The release to install: version, address and SHA-256 checksum |
+| `panel/<id>/update_state` | Device to hub | No | An update that failed: version and a one-word reason |
 
-A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists. The hub subscribes to `panel/+/cmd`, `panel/+/hello` and `panel/+/status`.
+A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists. The hub subscribes to `panel/+/cmd`, `panel/+/hello`, `panel/+/status` and `panel/+/update_state`.
 
 ### Shared topics
 
@@ -346,20 +348,25 @@ A desktop simulator build (LVGL on SDL2) runs the same core on a PC against the 
 
 ## Firmware updates
 
-Pi panels update over the air from Home Assistant, with automatic rollback. The ESP32 route depends on a choice that can wait until hardware exists.
+The integration and the panel app are released together under one version. Pi panels follow the integration's version by themselves, with automatic rollback. ESP32 panels are updated by ESPHome.
 
 ### Raspberry Pi
 
 The panel app is updated on its own; the operating system is not reimaged.
 
-1. **Release:** a versioned archive (binary, assets, language packs) with a SHA-256 checksum, served by the hub over HTTP.
-2. **Target:** the hub puts `fw_target` (version, URL, checksum) in the panel's retained config.
-3. **Download:** a small updater on the Pi sees a target that differs from the running version, downloads it to `/opt/panel/releases/<version>` and verifies the checksum.
-4. **Switch:** the updater points the `current` symlink at the new release and restarts the service.
-5. **Health check:** the new version must connect and publish its hello within 60 seconds. If it does not, the updater switches back and reports the failure.
+1. **Release:** pushing a tag `v<version>` makes GitHub Actions build the panel for each supported system and publish a GitHub release with one archive per system (`lvgl-panel-<version>-<system>.tar.gz`) and a `SHA256SUMS` file.
+2. **Hello:** a panel that can update itself names the build it takes in its hello (`ota`, for example `linux-arm64-bookworm`).
+3. **Target:** the target is always the integration's own version. When a panel that is online runs an older one, the hub reads the release's checksums from GitHub and publishes version, address and checksum on `panel/<id>/update`. It does this by itself, 30 seconds after it sees the panel, and again when **Install** is pressed.
+4. **Download:** the panel hands the request to a small updater on the Pi that runs as root. It accepts only addresses under this repository's releases, downloads to `/opt/lvgl-panel/releases/<version>` and verifies the checksum.
+5. **Switch:** the updater points the `current` symlink at the new release and restarts the service.
+6. **Health check:** the new version must receive its config from the hub within 60 seconds. If it does not, the updater switches back, and the panel reports the failure on `panel/<id>/update_state`.
 
-- **In Home Assistant:** each panel has an update entity, so new versions appear in the normal updates list and can be installed on one panel before the rest.
-- **Operating system:** security patches come from the OS's own unattended upgrades, separately from the app.
+- **In Home Assistant:** each Pi panel has an update entity showing its version against the integration's, and the progress. A failed update raises a repair notice and is not repeated until Home Assistant restarts or Install is pressed, so a bad release cannot restart a panel in a loop.
+- **Never backwards:** a panel newer than the integration is left alone.
+- **Why GitHub and not the hub:** Home Assistant then stores and serves no binaries, and HACS and the panels take the same release. The cost is that the Pi needs internet access.
+- **Why not in the retained config:** a target the panel sees on every connect would be retried after every rollback. A message that is not retained is acted on once.
+- **Trust:** the request arrives over MQTT, so the updater does not trust it: it downloads only from the release address built into it, over HTTPS, and the panel's user cannot write to the installed versions.
+- **Not updated this way:** the updater and the service files, which the install script places. The operating system's security patches come from its own unattended upgrades.
 - **Not chosen:** full-image A/B updates (RAUC, Mender). They also protect the OS, but they are heavy for a home panel and can be added later.
 
 ### ESP32

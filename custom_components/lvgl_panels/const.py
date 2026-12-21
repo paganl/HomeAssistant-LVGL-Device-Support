@@ -24,6 +24,23 @@ STORAGE_SAVE_DELAY: Final = 5
 
 SIGNAL_PANEL_ADDED: Final = f"{DOMAIN}_panel_added"
 SIGNAL_PANEL_UPDATED: Final = f"{DOMAIN}_panel_updated_{{}}"
+# A panel said for the first time that it can update itself.
+SIGNAL_PANEL_UPDATABLE: Final = f"{DOMAIN}_panel_updatable"
+
+# Where the builds of the panel app are published: one release per version,
+# tagged v<version>, holding a build per system and their checksums.
+RELEASE_DOWNLOAD_URL: Final = (
+    "https://github.com/paganl/HomeAssistant-LVGL-Device-Support/releases/download/"
+)
+# A panel is updated this long after it was seen to be behind, so that a
+# restart of Home Assistant is not also a storm of downloads.
+UPDATE_AUTO_DELAY_SECONDS: Final = 30
+# How long a panel gets to download, switch and come back. Its own limits
+# (ten minutes for the download, one for the new version to connect) are
+# inside this.
+UPDATE_TIMEOUT_SECONDS: Final = 15 * 60
+# How often panels that are behind are looked at again.
+UPDATE_CHECK_MINUTES: Final = 30
 
 MANUFACTURER: Final = "LVGL Panels"
 

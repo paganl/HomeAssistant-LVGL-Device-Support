@@ -12,6 +12,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         {
             [STR_WAITING_FOR_HUB] = "Waiting for Home Assistant",
             [STR_UPDATE_REQUIRED] = "Update required",
+            [STR_UPDATING] = "Updating the panel",
             [STR_OFFLINE] = "Offline",
             [STR_ONLINE] = "Online",
             [STR_COMING_SOON] = "Coming soon",
@@ -113,6 +114,7 @@ static const char *const STRINGS[LANG_COUNT][STR_COUNT] = {
         {
             [STR_WAITING_FOR_HUB] = "Wachten op Home Assistant",
             [STR_UPDATE_REQUIRED] = "Update vereist",
+            [STR_UPDATING] = "Paneel wordt bijgewerkt",
             [STR_OFFLINE] = "Offline",
             [STR_ONLINE] = "Online",
             [STR_COMING_SOON] = "Binnenkort",

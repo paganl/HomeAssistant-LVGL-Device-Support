@@ -16,7 +16,12 @@ from .const import ATTR_LEVEL, CONF_BASE_TOPIC, DOMAIN, SERVICE_SEND_NOTIFICATIO
 from .hub import PanelHub
 from .pages.notify import LEVEL_INFO, LEVELS, MAX_MESSAGE, MAX_TITLE
 
-PLATFORMS: list[Platform] = [Platform.BINARY_SENSOR, Platform.NOTIFY, Platform.SENSOR]
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.NOTIFY,
+    Platform.SENSOR,
+    Platform.UPDATE,
+]
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 

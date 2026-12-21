@@ -24,6 +24,9 @@ typedef struct {
     const char *firmware;   /* e.g. "0.1.0" */
     int width;
     int height;
+    /* The build this panel can be updated with, e.g. "linux-arm64-bookworm",
+     * or NULL when the panel cannot update itself (see below). */
+    const char *ota;
 } panel_info_t;
 
 /* Album art. The core cannot fetch pictures itself: a platform that can
@@ -58,6 +61,23 @@ const char *panel_id(void);
 /* Give the core a way to set the real backlight, 0 to 100. Without one the
  * core dims the picture instead, which is what the simulator shows. */
 void panel_set_backlight_handler(void (*handler)(int percent));
+
+/* Updates. A platform that can replace its own program sets info.ota and
+ * registers a function that starts an update to the given version, from the
+ * archive at the address, which must have the given SHA-256 checksum. The
+ * core has checked that the three are well formed. The function returns
+ * whether the update was started. */
+typedef bool (*panel_update_t)(const char *version, const char *url, const char *sha256);
+void panel_set_update_handler(panel_update_t handler);
+
+/* Tell the hub that the update to a version failed, and why: a short word
+ * such as "download", "checksum", "unpack" or "health". It is sent now, or
+ * as soon as the panel is connected. */
+void panel_report_update_failure(const char *version, const char *error);
+
+/* Called each time the hub's config arrives and is accepted: the panel is
+ * then working from end to end. An updater uses it as its health check. */
+void panel_set_ready_handler(void (*handler)(void));
 
 /* Send an intent to the hub. value_json is a JSON fragment such as "21.5" or
  * "\"heat\"". */

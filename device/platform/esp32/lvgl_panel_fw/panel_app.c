@@ -18,8 +18,9 @@
 #include "panel.h"
 #include "panel_app.h"
 #include "ui.h"
+#include "version.h"
 
-#define FIRMWARE_VERSION "0.1.0"
+#define FIRMWARE_VERSION PANEL_VERSION
 #define UI_STACK_BYTES 32768
 
 static uint32_t tick(void)

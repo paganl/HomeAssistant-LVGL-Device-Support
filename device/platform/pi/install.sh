@@ -3,8 +3,10 @@
 #
 #   cd device && sudo platform/pi/install.sh
 #
-# Run it again after `git pull` to update. It does not touch any other
-# program that starts at boot; see the README for turning those off.
+# After that the panel updates itself: Home Assistant tells it which release
+# to fetch, and lvgl-panel-update installs it. Running this again after
+# `git pull` installs what is in this folder instead. It does not touch any
+# other program that starts at boot; see the README for turning those off.
 set -eu
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -19,16 +21,38 @@ fi
 DEVICE_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 BUILD_DIR="$DEVICE_DIR/build-pi"
 ENV_FILE=/etc/lvgl-panel.env
+ROOT=/opt/lvgl-panel
+STATE=/var/lib/lvgl-panel
+VERSION="$(sed -n 's/^#define PANEL_VERSION "\(.*\)"$/\1/p' "$DEVICE_DIR/core/version.h")"
+if [ -z "$VERSION" ]; then
+    echo "Cannot read the version from core/version.h." >&2
+    exit 1
+fi
+# The build this system takes, for example linux-arm64-bookworm.
+OTA_TARGET="linux-$(dpkg --print-architecture)-$(. /etc/os-release && echo "${VERSION_CODENAME:-unknown}")"
 
 echo "== Installing build tools and libraries"
 apt-get update
 apt-get install -y cmake ninja-build pkg-config git gcc libsdl2-dev libmosquitto-dev \
-    libcurl4-openssl-dev
+    libcurl4-openssl-dev curl ca-certificates
 
 echo "== Building (the first build downloads LVGL and takes several minutes)"
 sudo -u "$RUN_AS" cmake -S "$DEVICE_DIR" -B "$BUILD_DIR" -G Ninja -DPANEL_BUILD_HEADLESS=OFF
 sudo -u "$RUN_AS" cmake --build "$BUILD_DIR"
-install -m 755 "$BUILD_DIR/panel_sim" /usr/local/bin/lvgl-panel
+
+echo "== Installing version $VERSION"
+# Each version has a folder of its own and "current" points at the one in
+# use, so the updater can switch, and switch back.
+install -d -m 755 "$ROOT/releases/$VERSION"
+install -m 755 "$BUILD_DIR/panel_sim" "$ROOT/releases/$VERSION/lvgl-panel"
+ln -sfn "releases/$VERSION" "$ROOT/current.new"
+mv -fT "$ROOT/current.new" "$ROOT/current"
+# Where earlier versions of this script put the program.
+rm -f /usr/local/bin/lvgl-panel
+# The panel leaves update requests in a folder of its own; the rest is root's.
+install -d -m 755 "$STATE"
+install -d -m 755 -o "$RUN_AS" "$STATE/panel"
+install -m 755 "$DEVICE_DIR/platform/pi/lvgl-panel-update" /usr/local/sbin/lvgl-panel-update
 
 if [ ! -f "$ENV_FILE" ]; then
     echo "== Writing $ENV_FILE"
@@ -77,10 +101,13 @@ udevadm control --reload
 udevadm trigger --subsystem-match=backlight --action=add || true
 
 echo "== Installing the service"
-sed "s/@USER@/$RUN_AS/" "$DEVICE_DIR/platform/pi/lvgl-panel.service" \
-    > /etc/systemd/system/lvgl-panel.service
+sed -e "s/@USER@/$RUN_AS/" -e "s/@OTA@/$OTA_TARGET/" \
+    "$DEVICE_DIR/platform/pi/lvgl-panel.service" > /etc/systemd/system/lvgl-panel.service
+install -m 644 "$DEVICE_DIR/platform/pi/lvgl-panel-update.path" \
+    "$DEVICE_DIR/platform/pi/lvgl-panel-update.service" /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable lvgl-panel.service
+systemctl enable --now lvgl-panel-update.path
 
 echo
 if [ "$NEW_SETTINGS" -eq 1 ]; then

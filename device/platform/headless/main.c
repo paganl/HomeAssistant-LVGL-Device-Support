@@ -13,6 +13,7 @@
 #include "cJSON.h"
 #include "lvgl.h"
 #include "panel.h"
+#include "version.h"
 #include "ui.h"
 
 static uint32_t now_ms;
@@ -147,7 +148,7 @@ int main(int argc, char **argv)
     lv_display_set_buffers(display, framebuffer, NULL, bytes, LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(display, flush);
 
-    static panel_info_t info = {"headless", "lvgl", "headless", "0.1.0", 0, 0};
+    static panel_info_t info = {"headless", "lvgl", "headless", PANEL_VERSION, 0, 0, NULL};
     static const panel_transport_t transport = {publish, subscribe};
     info.width = width;
     info.height = height;

@@ -1,0 +1,77 @@
+name: Release
+
+# Pushing a tag v<version> publishes a release of that version: the builds of
+# the panel app that Raspberry Pi panels fetch, and their checksums. The hub
+# sends each panel to the release of its own version, so a release must exist
+# for every version of the integration that reaches HACS.
+on:
+  push:
+    tags: ["v*"]
+  # Build, but do not publish, when what goes into a release changes.
+  pull_request:
+    paths:
+      - ".github/workflows/release.yml"
+      - "device/CMakeLists.txt"
+      - "device/platform/pi/**"
+      - "device/platform/sim/**"
+
+permissions:
+  contents: write
+
+jobs:
+  panel:
+    name: Panel for Raspberry Pi OS ${{ matrix.codename }} (64-bit)
+    # Built on the release of Debian the panel will run on, so that it finds
+    # the libraries it was built against. Raspberry Pi OS uses Debian's names.
+    runs-on: ubuntu-24.04-arm
+    container: debian:${{ matrix.codename }}
+    strategy:
+      fail-fast: false
+      matrix:
+        codename: [bookworm, trixie]
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build \
+            pkg-config gcc libc6-dev libsdl2-dev libmosquitto-dev libcurl4-openssl-dev
+      - uses: actions/checkout@v4
+      - name: Read the version, and check it against the tag and the integration
+        run: |
+          version="$(sed -n 's/^#define PANEL_VERSION "\(.*\)"$/\1/p' device/core/version.h)"
+          manifest="$(sed -n 's/^ *"version": "\(.*\)",\{0,1\}$/\1/p' custom_components/lvgl_panels/manifest.json)"
+          echo "panel $version, integration $manifest, ref $GITHUB_REF"
+          test -n "$version"
+          test "$version" = "$manifest"
+          case "$GITHUB_REF" in
+            refs/tags/*) test "$GITHUB_REF" = "refs/tags/v$version" ;;
+          esac
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - run: cmake -S device -B build -G Ninja -DPANEL_BUILD_HEADLESS=OFF
+      - run: cmake --build build
+      - name: Package
+        run: |
+          mkdir package
+          cp build/panel_sim package/lvgl-panel
+          tar -czf "lvgl-panel-$VERSION-linux-arm64-${{ matrix.codename }}.tar.gz" \
+            --owner=0 --group=0 -C package lvgl-panel
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panel-${{ matrix.codename }}
+          path: lvgl-panel-*.tar.gz
+          if-no-files-found: error
+
+  release:
+    name: Publish
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: panel
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - run: sha256sum lvgl-panel-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+      # Published in one step, with everything attached: the hub takes a
+      # release that exists to be complete.
+      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes lvgl-panel-*.tar.gz SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}

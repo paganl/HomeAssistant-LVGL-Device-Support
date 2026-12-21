@@ -26,6 +26,8 @@
 #include "art.h"
 #include "touch.h"
 #include "ui.h"
+#include "update.h"
+#include "version.h"
 
 #define RECONNECT_MS 3000
 
@@ -209,7 +211,7 @@ int main(int argc, char **argv)
     const char *snapshot = option(argc, argv, "--snapshot", NULL);
     const char *touch = option(argc, argv, "--touch", NULL);
 
-    static panel_info_t info = {NULL, NULL, NULL, "0.1.0", 800, 480};
+    static panel_info_t info = {NULL, NULL, NULL, PANEL_VERSION, 800, 480, NULL};
     info.hardware = option(argc, argv, "--hardware", "simulator");
     info.width = atoi(option(argc, argv, "--width", "800"));
     info.height = atoi(option(argc, argv, "--height", "480"));
@@ -245,6 +247,16 @@ int main(int argc, char **argv)
         }
         SDL_ShowCursor(SDL_DISABLE);
     }
+    /* On a Raspberry Pi the installer names the build this system takes and
+     * the updater's folder; with both, the panel can be updated from Home
+     * Assistant. */
+    const char *update_dir = option(argc, argv, "--update-dir", NULL);
+    info.ota = option(argc, argv, "--ota", NULL);
+    if (info.ota != NULL && update_dir != NULL && !demo) {
+        update_init(update_dir, info.firmware);
+    } else {
+        info.ota = NULL;
+    }
     panel_init(&info, &transport);
     if (backlight != NULL) {
         backlight_init(backlight);
@@ -276,6 +288,7 @@ int main(int argc, char **argv)
     art_init();
     for (;;) {
         lv_timer_handler();
+        update_poll();
         art_poll();
         art_poll();
         if (snapshot != NULL && tick() - started > 2000) {
