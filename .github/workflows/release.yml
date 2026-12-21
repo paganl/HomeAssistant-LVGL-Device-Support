@@ -33,7 +33,7 @@ jobs:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build \
-            pkg-config gcc libc6-dev libsdl2-dev libmosquitto-dev libcurl4-openssl-dev
+            pkg-config gcc g++ libc6-dev libsdl2-dev libmosquitto-dev libcurl4-openssl-dev
       - uses: actions/checkout@v4
       - name: Read the version, and check it against the tag and the integration
         run: |

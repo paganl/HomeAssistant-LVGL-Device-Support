@@ -33,7 +33,7 @@ OTA_TARGET="linux-$(dpkg --print-architecture)-$(. /etc/os-release && echo "${VE
 
 echo "== Installing build tools and libraries"
 apt-get update
-apt-get install -y cmake ninja-build pkg-config git gcc libsdl2-dev libmosquitto-dev \
+apt-get install -y cmake ninja-build pkg-config git gcc g++ libsdl2-dev libmosquitto-dev \
     libcurl4-openssl-dev curl ca-certificates
 
 echo "== Building (the first build downloads LVGL and takes several minutes)"

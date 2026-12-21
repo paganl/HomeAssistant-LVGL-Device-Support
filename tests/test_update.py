@@ -250,7 +250,8 @@ async def test_no_build_for_the_panels_system(
     await _hello(hass)
     await _settle(hass, hub)
     assert _requests(mqtt_mock) == []
-    assert ir.async_get(hass).async_get_issue(DOMAIN, f"update_failed_{PANEL}")
+    issue = ir.async_get(hass).async_get_issue(DOMAIN, f"update_failed_{PANEL}")
+    assert SYSTEM in issue.translation_placeholders["reason"]
 
     with pytest.raises(HomeAssistantError) as raised:
         await hub.updater.async_install(PANEL)

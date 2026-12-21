@@ -42,17 +42,39 @@
     "not_a_panel": {
       "message": "Apparaat {device} is geen LVGL-paneel."
     },
-    "update_unsupported": "Paneel {panel} kan niet vanuit Home Assistant worden bijgewerkt.",
-    "update_offline": "Paneel {panel} is offline en kan nu niet worden bijgewerkt.",
-    "update_in_progress": "Paneel {panel} wordt al bijgewerkt.",
-    "update_no_release": "Versie {version} van de paneel-app staat nog niet op GitHub.",
-    "update_unreachable": "GitHub is niet bereikbaar om versie {version} van de paneel-app op te zoeken.",
-    "update_no_build": "Versie {version} heeft geen build voor het systeem van dit paneel ({system}). Werk het op het paneel zelf bij met install.sh.",
-    "update_timeout": "Het paneel kwam niet op tijd terug met versie {version}.",
-    "update_download": "Het paneel kon versie {version} niet downloaden. Controleer of het github.com kan bereiken.",
-    "update_checksum": "De download van versie {version} kwam niet overeen met de controlesom, dus het paneel heeft deze niet geïnstalleerd.",
-    "update_health": "Versie {version} maakte geen verbinding met Home Assistant, dus het paneel is teruggegaan naar de vorige versie.",
-    "update_failed": "Het paneel kon versie {version} niet installeren ({reason})."
+    "update_unsupported": {
+      "message": "Paneel {panel} kan niet vanuit Home Assistant worden bijgewerkt."
+    },
+    "update_offline": {
+      "message": "Paneel {panel} is offline en kan nu niet worden bijgewerkt."
+    },
+    "update_in_progress": {
+      "message": "Paneel {panel} wordt al bijgewerkt."
+    },
+    "update_no_release": {
+      "message": "Versie {version} van de paneel-app staat nog niet op GitHub."
+    },
+    "update_unreachable": {
+      "message": "GitHub is niet bereikbaar om versie {version} van de paneel-app op te zoeken."
+    },
+    "update_no_build": {
+      "message": "Versie {version} heeft geen build voor het systeem van dit paneel ({system}). Werk het op het paneel zelf bij met install.sh."
+    },
+    "update_timeout": {
+      "message": "Het paneel kwam niet op tijd terug met versie {version}."
+    },
+    "update_download": {
+      "message": "Het paneel kon versie {version} niet downloaden. Controleer of het github.com kan bereiken."
+    },
+    "update_checksum": {
+      "message": "De download van versie {version} kwam niet overeen met de controlesom, dus het paneel heeft deze niet geïnstalleerd."
+    },
+    "update_health": {
+      "message": "Versie {version} maakte geen verbinding met Home Assistant, dus het paneel is teruggegaan naar de vorige versie."
+    },
+    "update_failed": {
+      "message": "Het paneel kon versie {version} niet installeren ({reason})."
+    }
   },
   "options": {
     "step": {
