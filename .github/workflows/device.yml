@@ -51,8 +51,13 @@ jobs:
           path: "*.bmp"
 
   esp32:
-    name: ESP32 firmware (ESPHome)
+    name: ESP32 firmware (ESPHome ${{ matrix.esphome }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 2026.11 builds on ESP-IDF 5.5, 2026.12 on ESP-IDF 6.1.
+        esphome: ["2026.11.2", "2026.12.2"]
     defaults:
       run:
         working-directory: device/platform/esp32
@@ -61,7 +66,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: pip install esphome==2026.11.2
+      - run: pip install esphome==${{ matrix.esphome }}
       - name: Build the panel from this checkout, not from GitHub
         run: |
           python3 - <<'PY'

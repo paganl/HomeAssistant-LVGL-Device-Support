@@ -23,11 +23,18 @@ set(CORE_SRCS
   ${CORE}/i18n.c
   ${CORE}/demo.c)
 
+# The MQTT client and cJSON: built into ESP-IDF 5. From ESP-IDF 6 they are
+# components of their own, which idf_component.yml brings in.
+set(BUILT_IN_ONLY_BEFORE_6 "")
+if(IDF_VERSION_MAJOR LESS 6)
+  set(BUILT_IN_ONLY_BEFORE_6 mqtt json)
+endif()
+
 idf_component_register(
   SRCS panel_app.c display.c touch.c net.c lv_mem_psram.c ${CORE_SRCS}
   INCLUDE_DIRS . ${CORE}
   PRIV_REQUIRES esp_lcd esp_driver_spi esp_driver_i2c esp_driver_ledc esp_driver_gpio
-                esp_timer esp_event esp_hw_support heap mqtt json
+                esp_timer esp_event esp_hw_support heap ${BUILT_IN_ONLY_BEFORE_6}
   LDFRAGMENTS linker.lf)
 
 # LVGL calls the allocator in lv_mem_psram.c, but nothing in this component
