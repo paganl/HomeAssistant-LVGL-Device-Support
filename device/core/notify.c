@@ -349,6 +349,9 @@ void notify_show(const cJSON *model)
          * panel's language. */
         if (strncmp(code->valuestring, "car_", 4) == 0) {
             snprintf(item.title, sizeof(item.title), "%s", tr(STR_PAGE_EV));
+        } else if (strncmp(code->valuestring, "music_", 6) == 0 && item.title[0] == '\0') {
+            /* The hub names the track or the player; without one, the page. */
+            snprintf(item.title, sizeof(item.title), "%s", tr(STR_PAGE_MUSIC));
         }
         snprintf(item.message, sizeof(item.message), "%s", tr_key(code->valuestring));
     }

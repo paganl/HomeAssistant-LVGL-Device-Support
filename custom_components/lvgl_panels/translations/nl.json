@@ -49,6 +49,7 @@
         "title": "Instellingen LVGL Panels",
         "menu_options": {
           "global": "Weer",
+          "music": "Muziek",
           "energy": "Energie",
           "car": "Auto",
           "winder": "Horlogeopwinder"
@@ -136,6 +137,16 @@
           "start": "Een knop, schakelaar of script. Een schakelaar wordt ook uitgezet om te stoppen als er geen stop-entiteit is gekozen.",
           "notify": "Panelen tonen een melding wanneer de auto wordt aangesloten, en wanneer het laden begint, klaar is of stopt voordat de laadlimiet is bereikt."
         }
+      },
+      "music": {
+        "title": "Muziek",
+        "description": "Geldt voor elke speler die de panelen aanbieden.",
+        "data": {
+          "music_watchdog": "Een nummer dat mislukt overslaan"
+        },
+        "data_description": {
+          "music_watchdog": "Als een speler vanzelf stopt terwijl er nog meer in de wachtrij staat, start de hub het volgende item en meldt dit op de panelen. Na drie keer achter elkaar blijft de speler gestopt. Stoppen vanaf een paneel, een dashboard, een automatisering of een spraakopdracht wordt nooit als storing gezien."
+        }
       }
     }
   },
@@ -153,6 +164,7 @@
           "data": {
             "climate": "Thermostaten",
             "players": "Muziekspelers",
+            "show_group_members": "Ook de luidsprekers van een groep tonen",
             "light_areas": "Kamers op de verlichtingspagina",
             "favourite_lights": "Favoriete lampen en scènes",
             "idle_seconds": "Schermtime-out",
@@ -162,13 +174,14 @@
           },
           "data_description": {
             "climate": "Maximaal vier, in de getoonde volgorde. De eerste wordt groot weergegeven.",
-            "players": "Maximaal acht, in de getoonde volgorde. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen.",
+            "players": "Maximaal acht, in de getoonde volgorde: het paneel begint op de eerste. Gebruik Music Assistant-spelers om de bibliotheek te kunnen doorbladeren en afspelen. Leeg gelaten krijgt het paneel elke Music Assistant-speler aangeboden, de eigen kamer eerst en groepen vóór losse luidsprekers.",
             "light_areas": "Alleen lampen met een label met de naam van de ID van dit paneel worden getoond. Kies hier kamers om te beperken en te ordenen in welke kamers ze verschijnen.",
             "favourite_lights": "Samen getoond als de kamer Favorieten, in welke kamer ze ook staan.",
             "idle_seconds": "Seconden zonder aanraking voordat het klok- en weerscherm verschijnt. Bij 0 blijven de pagina's staan.",
             "sleep_seconds": "Seconden op het klok- en weerscherm voordat het scherm uitgaat. Bij 0 gaat het nooit uit.",
             "brightness_day": "Gebruikt terwijl de zon op is.",
-            "brightness_night": "Gebruikt terwijl de zon onder is."
+            "brightness_night": "Gebruikt terwijl de zon onder is.",
+            "show_group_members": "Alleen als hierboven geen muziekspelers zijn gekozen. Een groep die in Music Assistant is ingesteld staat voor zijn luidsprekers; die blijven uit de lijst. Zet dit aan om ze ook te tonen. Muziek die op één ervan apart wordt gestart, haalt die luidspreker uit de groep."
           }
         }
       },

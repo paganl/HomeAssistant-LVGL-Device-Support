@@ -95,7 +95,7 @@ async def _hello(hass: HomeAssistant) -> None:
 async def _options(hass: HomeAssistant, entry: MockConfigEntry, step: str) -> dict:
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.MENU
-    assert result["menu_options"] == ["global", "energy", "car", "winder"]
+    assert result["menu_options"] == ["global", "music", "energy", "car", "winder"]
     return await hass.config_entries.options.async_configure(
         result["flow_id"], {"next_step_id": step}
     )
@@ -244,7 +244,7 @@ async def test_shared_state_is_resent_when_a_list_grows(
     )
     hass.states.async_set("media_player.den", "idle", {"friendly_name": "Den"})
     await _setup(hass, config_entry)
-    topic = f"lvgl/shared/media/{opaque_key('media_player.den')}/state"
+    topic = f"lvgl/shared/media/{opaque_key('music_assistant:den')}/state"
     assert len(_published(mqtt_mock, topic)) == 1
 
     entity_reg.async_get_or_create(
@@ -254,7 +254,7 @@ async def test_shared_state_is_resent_when_a_list_grows(
     await hass.async_block_till_done()
     await _tick(hass)
     await _tick(hass)
-    attic = f"lvgl/shared/media/{opaque_key('media_player.attic')}/state"
+    attic = f"lvgl/shared/media/{opaque_key('music_assistant:attic')}/state"
     assert _published(mqtt_mock, attic)
     assert len(_published(mqtt_mock, topic)) == 1
 

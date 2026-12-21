@@ -96,6 +96,7 @@ static lv_obj_t *title_label, *artist_label, *album_label;
 static lv_obj_t *progress_bar, *elapsed_label, *duration_label;
 static lv_obj_t *play_icon, *mute_icon, *volume_slider;
 static lv_obj_t *play_button, *volume_label, *spinner, *disc_icon;
+static lv_obj_t *paused_badge;
 
 #define COLOR_VIOLET lv_color_hex(0xa56bff)
 #define COLOR_PINK lv_color_hex(0xff5c9a)
@@ -229,8 +230,18 @@ static void refresh_now(void)
                                      : active           ? STR_PLAYING
                                                         : STR_NOTHING_PLAYING));
     bool playing = player->available && player->state == PLAY_PLAYING;
-    lv_obj_set_style_text_color(title_label, has_track || active ? UI_COLOR_TEXT : UI_COLOR_MUTED,
-                                0);
+    /* Paused must not look like playing: the title greys out and a badge
+     * says so, where the equaliser has come to rest. */
+    bool paused = player->available && player->state == PLAY_PAUSED;
+    lv_obj_set_style_text_color(
+        title_label, (has_track || active) && !paused ? UI_COLOR_TEXT : UI_COLOR_MUTED, 0);
+    if (paused_badge != NULL) {
+        lv_obj_set_hidden(paused_badge, !paused);
+    }
+    lv_obj_set_style_bg_color(progress_bar, paused ? UI_COLOR_MUTED : UI_COLOR_ACCENT,
+                              LV_PART_INDICATOR);
+    lv_obj_set_style_bg_grad_color(progress_bar, paused ? UI_COLOR_MUTED : COLOR_VIOLET,
+                                   LV_PART_INDICATOR);
     lv_obj_set_style_outline_opa(play_button, playing ? LV_OPA_30 : LV_OPA_TRANSP, 0);
     if (spinner != NULL) {
         /* There is no disc while a cover is showing. */
@@ -607,10 +618,22 @@ static void build_now(int width, int height)
         eq_bars[i] = bar;
     }
 
+    char text[80];
+    /* Shown only while the player is paused, above the resting bars. */
+    snprintf(text, sizeof(text), LV_SYMBOL_PAUSE "  %s", tr(STR_PAUSED));
+    paused_badge = label(card, text, &lv_font_montserrat_16, UI_COLOR_TEXT);
+    lv_obj_set_style_bg_color(paused_badge, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(paused_badge, LV_OPA_70, 0);
+    lv_obj_set_style_radius(paused_badge, 16, 0);
+    lv_obj_set_style_pad_hor(paused_badge, 14, 0);
+    lv_obj_set_style_pad_ver(paused_badge, 6, 0);
+    lv_obj_align(paused_badge, LV_ALIGN_BOTTOM_MID, 0,
+                 small ? -(10 + EQ_REST + 8) : -(30 + EQ_REST + 12));
+    lv_obj_set_hidden(paused_badge, true);
+
     int x = small ? margin : margin + art + 20, w = width - x - margin;
     lv_obj_t *side = box(root, x, 8, w, card_h);
 
-    char text[80];
     int grouped = group_size(player);
     if (grouped > 0) {
         /* Other players are in step with this one. */
@@ -1369,6 +1392,7 @@ static void rebuild(void)
     progress_bar = elapsed_label = duration_label = NULL;
     play_icon = mute_icon = volume_slider = NULL;
     play_button = volume_label = spinner = disc_icon = NULL;
+    paused_badge = NULL;
     search_box = search_list = keyboard = NULL;
 
     int width = lv_obj_get_width(root), height = lv_obj_get_height(root) - 24;
@@ -1441,6 +1465,7 @@ void page_music_destroy(void)
     root = NULL;
     memset(eq_bars, 0, sizeof(eq_bars));
     title_label = NULL;
+    paused_badge = NULL;
 }
 
 void page_music_refresh(void)

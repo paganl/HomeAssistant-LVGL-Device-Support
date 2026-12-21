@@ -68,8 +68,13 @@ LIBRARY = {
 }
 
 
+def _key(entity_id: str) -> str:
+    """Return a Music Assistant player's key, made from its fixed ID."""
+    return opaque_key(f"music_assistant:{entity_id.split('.')[1]}")
+
+
 def _player_topic(entity_id: str) -> str:
-    return f"lvgl/shared/media/{opaque_key(entity_id)}/state"
+    return f"lvgl/shared/media/{_key(entity_id)}/state"
 
 
 async def _tick(hass: HomeAssistant, seconds: int = 1) -> None:
@@ -148,8 +153,8 @@ async def test_players_for_panel(hass: HomeAssistant, mqtt_mock, config_entry) -
 
     assert _published(mqtt_mock, MUSIC_TOPIC)[-1] == {
         "players": [
-            {"key": opaque_key(LOUNGE), "name": "Lounge"},
-            {"key": opaque_key(KITCHEN), "name": "Kitchen"},
+            {"key": _key(LOUNGE), "name": "Lounge"},
+            {"key": _key(KITCHEN), "name": "Kitchen"},
         ]
     }
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1] == {
@@ -354,7 +359,7 @@ async def _command(hass: HomeAssistant, mqtt_mock, **command) -> dict:
     async_fire_mqtt_message(
         hass,
         "lvgl/panel/sim-0001/cmd",
-        json.dumps({"id": "c1", "page": "music", "key": opaque_key(LOUNGE)} | command),
+        json.dumps({"id": "c1", "page": "music", "key": _key(LOUNGE)} | command),
     )
     await hass.async_block_till_done()
     acks = _published(mqtt_mock, "lvgl/panel/sim-0001/ack")
@@ -582,7 +587,7 @@ async def test_group_is_reported(hass: HomeAssistant, mqtt_mock, config_entry) -
     await _tick(hass)
     state = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
     assert state["can_group"] is True
-    assert state["group"] == [opaque_key(KITCHEN)]
+    assert state["group"] == [_key(KITCHEN)]
     assert state["leader"] is None
 
     # The kitchen follows: its group is led by the lounge, which is listed first.
@@ -594,8 +599,8 @@ async def test_group_is_reported(hass: HomeAssistant, mqtt_mock, config_entry) -
     await hass.async_block_till_done()
     await _tick(hass)
     state = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
-    assert state["group"] == [opaque_key(LOUNGE)]
-    assert state["leader"] == opaque_key(LOUNGE)
+    assert state["group"] == [_key(LOUNGE)]
+    assert state["leader"] == _key(LOUNGE)
 
 
 async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> None:
@@ -604,7 +609,7 @@ async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> 
     await _setup_panel(hass, config_entry)
     join = async_mock_service(hass, "media_player", "join")
     unjoin = async_mock_service(hass, "media_player", "unjoin")
-    kitchen = opaque_key(KITCHEN)
+    kitchen = _key(KITCHEN)
 
     # Neither player says it can be grouped.
     ack = await _command(hass, mqtt_mock, action="join", value=kitchen)
@@ -622,7 +627,7 @@ async def test_join_and_unjoin(hass: HomeAssistant, mqtt_mock, config_entry) -> 
     assert unjoin[0].data == {"entity_id": KITCHEN}
 
     # Only the panel's own players, and never a player with itself.
-    for value in (opaque_key("media_player.tv"), opaque_key(LOUNGE), 5, None):
+    for value in (opaque_key("media_player.tv"), _key(LOUNGE), 5, None):
         ack = await _command(hass, mqtt_mock, action="join", value=value)
         assert ack == {"id": "c1", "ok": False, "error": "unknown_key"}
     assert len(join) == 1
@@ -648,7 +653,7 @@ async def test_joinable_players_without_music_assistant(
     await hass.async_block_till_done()
     await _tick(hass)
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
-        opaque_key(KITCHEN)
+        _key(KITCHEN)
     ]
 
     # One of Music Assistant's own groups is a player to choose, not to add.
@@ -698,7 +703,7 @@ async def test_music_assistant_group_is_not_a_member(
     assert lounge["group"] == []
     assert lounge["leader"] is None
 
-    ack = await _command(hass, mqtt_mock, action="unjoin", value=opaque_key(KITCHEN))
+    ack = await _command(hass, mqtt_mock, action="unjoin", value=_key(KITCHEN))
     assert ack["ok"] is False and ack["error"] == "unsupported"
     assert not unjoin
 
@@ -746,17 +751,15 @@ async def test_music_assistant_says_who_can_join(
     await hass.async_block_till_done()
     await _tick(hass)
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
-        opaque_key(KITCHEN)
+        _key(KITCHEN)
     ]
     assert _published(mqtt_mock, _player_topic(KITCHEN))[-1]["joinable"] == []
 
-    assert (await _command(hass, mqtt_mock, action="join", value=opaque_key(KITCHEN)))[
-        "ok"
-    ]
+    assert (await _command(hass, mqtt_mock, action="join", value=_key(KITCHEN)))["ok"]
     assert join[0].data == {"entity_id": LOUNGE, "group_members": [KITCHEN]}
 
     ack = await _command(
-        hass, mqtt_mock, action="join", value=opaque_key("media_player.study")
+        hass, mqtt_mock, action="join", value=_key("media_player.study")
     )
     assert ack["ok"] is False and ack["error"] == "unsupported"
 
@@ -767,7 +770,7 @@ async def test_music_assistant_says_who_can_join(
     await hass.async_block_till_done()
     await _tick(hass)
     assert _published(mqtt_mock, _player_topic(LOUNGE))[-1]["joinable"] == [
-        opaque_key("media_player.study")
+        _key("media_player.study")
     ]
 
 
@@ -796,9 +799,7 @@ async def test_join_goes_to_the_leader(
         KITCHEN, "idle", {"friendly_name": "Kitchen", "supported_features": GROUPING}
     )
     await hass.async_block_till_done()
-    assert (await _command(hass, mqtt_mock, action="join", value=opaque_key(KITCHEN)))[
-        "ok"
-    ]
+    assert (await _command(hass, mqtt_mock, action="join", value=_key(KITCHEN)))["ok"]
     assert join[0].data == {
         "entity_id": "media_player.study",
         "group_members": [LOUNGE, KITCHEN],

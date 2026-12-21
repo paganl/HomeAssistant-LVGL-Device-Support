@@ -38,8 +38,10 @@ from .const import (
     CONF_FAVOURITE_LIGHTS,
     CONF_IDLE_SECONDS,
     CONF_LIGHT_AREAS,
+    CONF_MUSIC_WATCHDOG,
     CONF_PLAYERS,
     CONF_RAIN_ENTITY,
+    CONF_SHOW_GROUP_MEMBERS,
     CONF_SLEEP_SECONDS,
     CONF_WEATHER_ENTITY,
     CONF_WINDER,
@@ -151,7 +153,7 @@ class LvglPanelsOptionsFlow(OptionsFlow):
     ) -> ConfigFlowResult:
         """Choose what to configure."""
         return self.async_show_menu(
-            step_id="init", menu_options=["global", "energy", "car", "winder"]
+            step_id="init", menu_options=["global", "music", "energy", "car", "winder"]
         )
 
     def _save(self, key: str, value: Any) -> ConfigFlowResult:
@@ -189,6 +191,26 @@ class LvglPanelsOptionsFlow(OptionsFlow):
                     }
                 ),
                 self.config_entry.options,
+            ),
+        )
+
+    async def async_step_music(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Set how the hub looks after playback."""
+        if user_input is not None:
+            return self._save(
+                CONF_MUSIC_WATCHDOG, bool(user_input[CONF_MUSIC_WATCHDOG])
+            )
+        return self.async_show_form(
+            step_id="music",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required(CONF_MUSIC_WATCHDOG): bool}),
+                {
+                    CONF_MUSIC_WATCHDOG: self.config_entry.options.get(
+                        CONF_MUSIC_WATCHDOG, True
+                    )
+                },
             ),
         )
 
@@ -307,6 +329,7 @@ class PanelSubentryFlow(ConfigSubentryFlow):
                     {
                         vol.Optional(CONF_CLIMATE): _entities("climate", True),
                         vol.Optional(CONF_PLAYERS): _entities("media_player", True),
+                        vol.Optional(CONF_SHOW_GROUP_MEMBERS): bool,
                         vol.Optional(CONF_LIGHT_AREAS): selector.AreaSelector(
                             selector.AreaSelectorConfig(multiple=True)
                         ),
