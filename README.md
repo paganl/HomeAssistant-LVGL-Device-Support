@@ -127,7 +127,7 @@ The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust 
 ### Releasing a version
 
 1. Set the same version in `custom_components/lvgl_panels/manifest.json` and `device/core/version.h`, and merge that.
-2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`.
+2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. Or create the release with that tag on GitHub's website.
 
 The **Release** workflow checks that the three agree, builds the panel for each system and publishes a GitHub release with the builds and their checksums. HACS offers the release as the new version of the integration.
 

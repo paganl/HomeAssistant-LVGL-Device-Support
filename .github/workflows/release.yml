@@ -70,8 +70,15 @@ jobs:
         with:
           merge-multiple: true
       - run: sha256sum lvgl-panel-*.tar.gz > SHA256SUMS && cat SHA256SUMS
-      # Published in one step, with everything attached: the hub takes a
-      # release that exists to be complete.
-      - run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes lvgl-panel-*.tar.gz SHA256SUMS
+      # The checksums go up last: the hub takes a release that has them to be
+      # complete. A release made on GitHub's website, which also makes the
+      # tag, is already there and only gets the files.
+      - run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber lvgl-panel-*.tar.gz
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes lvgl-panel-*.tar.gz
+          fi
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber SHA256SUMS
         env:
           GH_TOKEN: ${{ github.token }}
