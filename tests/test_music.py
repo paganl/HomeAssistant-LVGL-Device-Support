@@ -695,15 +695,23 @@ async def test_music_assistant_group_is_not_a_member(
     )
     await hass.async_block_till_done()
     await _tick(hass)
+    # The lounge is what the group is made of: not in step with it for now,
+    # and not on offer to be.
     group = _published(mqtt_mock, _player_topic(KITCHEN))[-1]
     assert group["group"] == []
-    assert group["can_group"] is False
+    assert group["can_group"] is True
     assert group["joinable"] == []
     lounge = _published(mqtt_mock, _player_topic(LOUNGE))[-1]
     assert lounge["group"] == []
     assert lounge["leader"] is None
+    assert lounge["joinable"] == []
 
+    # It cannot be taken out of the group it is made of, either way round.
     ack = await _command(hass, mqtt_mock, action="unjoin", value=_key(KITCHEN))
+    assert ack["ok"] is False and ack["error"] == "unsupported"
+    ack = await _command(
+        hass, mqtt_mock, key=_key(KITCHEN), action="unjoin", value=_key(LOUNGE)
+    )
     assert ack["ok"] is False and ack["error"] == "unsupported"
     assert not unjoin
 
