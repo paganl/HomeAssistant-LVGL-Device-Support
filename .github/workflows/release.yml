@@ -1,11 +1,19 @@
 name: Release
 
-# Pushing a tag v<version> publishes a release of that version: the builds of
-# the panel app that Raspberry Pi panels fetch, and their checksums. The hub
-# sends each panel to the release of its own version, so a release must exist
-# for every version of the integration that reaches HACS.
+# Publishes a release for each version: the builds of the panel app that
+# Raspberry Pi panels fetch, and their checksums. The hub sends each panel to
+# the release of its own version, so every version of the integration that
+# reaches HACS needs one.
+#
+# A release is made by merging a new version number into main: when the
+# version in manifest.json and device/core/version.h has no complete release
+# yet, this builds it and publishes v<version>, tag included. Nothing has to
+# be tagged by hand, so a tag and the version inside it cannot disagree.
+# Pushing a tag v<version>, or making the release on GitHub's website, still
+# works, as long as the tag is the version in the code.
 on:
   push:
+    branches: [main]
     tags: ["v*"]
   # Build, but do not publish, when what goes into a release changes.
   pull_request:
@@ -18,9 +26,62 @@ on:
 permissions:
   contents: write
 
+# One at a time, so that a merge and a tag for the same version do not both
+# publish it.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
+  plan:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        name: Read the version and see whether it still needs a release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="$(sed -n 's/^#define PANEL_VERSION "\(.*\)"$/\1/p' device/core/version.h)"
+          manifest="$(sed -n 's/^ *"version": "\(.*\)",\{0,1\}$/\1/p' custom_components/lvgl_panels/manifest.json)"
+          echo "panel $version, integration $manifest, $GITHUB_EVENT_NAME $GITHUB_REF"
+          if [ -z "$version" ] || [ "$version" != "$manifest" ]; then
+            echo "::error::The version in device/core/version.h ($version) and manifest.json ($manifest) must be the same."
+            exit 1
+          fi
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              if [ "$GITHUB_REF" != "refs/tags/v$version" ]; then
+                echo "::error::The tag ${GITHUB_REF#refs/tags/} is not the version in the code, $version. Raise the version in manifest.json and device/core/version.h first; merging that into main publishes the release by itself."
+                exit 1
+              fi
+              ;;
+          esac
+          build=true
+          publish=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            publish=false
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" --json assets \
+                 --jq '.assets[].name' 2>/dev/null | grep -qx SHA256SUMS; then
+            echo "v$version is already released."
+            build=false
+            publish=false
+          fi
+          {
+            echo "version=$version"
+            echo "build=$build"
+            echo "publish=$publish"
+          } >> "$GITHUB_OUTPUT"
+
   panel:
     name: Panel for Raspberry Pi OS ${{ matrix.codename }} (64-bit)
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     # Built on the release of Debian the panel will run on, so that it finds
     # the libraries it was built against. Raspberry Pi OS uses Debian's names.
     runs-on: ubuntu-24.04-arm
@@ -29,23 +90,14 @@ jobs:
       fail-fast: false
       matrix:
         codename: [bookworm, trixie]
+    env:
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates git cmake ninja-build \
             pkg-config gcc g++ libc6-dev libsdl2-dev libmosquitto-dev libcurl4-openssl-dev
       - uses: actions/checkout@v4
-      - name: Read the version, and check it against the tag and the integration
-        run: |
-          version="$(sed -n 's/^#define PANEL_VERSION "\(.*\)"$/\1/p' device/core/version.h)"
-          manifest="$(sed -n 's/^ *"version": "\(.*\)",\{0,1\}$/\1/p' custom_components/lvgl_panels/manifest.json)"
-          echo "panel $version, integration $manifest, ref $GITHUB_REF"
-          test -n "$version"
-          test "$version" = "$manifest"
-          case "$GITHUB_REF" in
-            refs/tags/*) test "$GITHUB_REF" = "refs/tags/v$version" ;;
-          esac
-          echo "VERSION=$version" >> "$GITHUB_ENV"
       - run: cmake -S device -B build -G Ninja -DPANEL_BUILD_HEADLESS=OFF
       - run: cmake --build build
       - name: Package
@@ -62,23 +114,26 @@ jobs:
 
   release:
     name: Publish
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: panel
+    needs: [plan, panel]
+    if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
       - run: sha256sum lvgl-panel-*.tar.gz > SHA256SUMS && cat SHA256SUMS
       # The checksums go up last: the hub takes a release that has them to be
-      # complete. A release made on GitHub's website, which also makes the
-      # tag, is already there and only gets the files.
+      # complete. A release that is already there, made on GitHub's website
+      # or left unfinished, only gets the files. A new one is made on the
+      # commit that was built, which also makes the tag.
       - run: |
-          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber lvgl-panel-*.tar.gz
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber lvgl-panel-*.tar.gz
           else
-            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes lvgl-panel-*.tar.gz
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$TAG" --generate-notes lvgl-panel-*.tar.gz
           fi
-          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber SHA256SUMS
-        env:
-          GH_TOKEN: ${{ github.token }}
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber SHA256SUMS
