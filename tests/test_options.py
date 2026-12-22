@@ -267,6 +267,8 @@ async def test_display_settings(hass: HomeAssistant, mqtt_mock, config_entry) ->
     assert _published(mqtt_mock, topic)[-1] == {
         "night": False,
         "brightness": 80,
+        "auto": True,
+        "saver": "auto",
         "idle_after_s": 120,
         "sleep_after_s": 0,
     }
@@ -285,6 +287,8 @@ async def test_display_settings(hass: HomeAssistant, mqtt_mock, config_entry) ->
     assert _published(mqtt_mock, topic)[-1] == {
         "night": False,
         "brightness": 90,
+        "auto": True,
+        "saver": "auto",
         "idle_after_s": 30,
         "sleep_after_s": 600,
     }

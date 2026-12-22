@@ -75,6 +75,9 @@ async def test_hello_registers_panel(
         "sim-0001_online",
         "sim-0001_firmware",
         "sim-0001_notify",
+        "sim-0001_screen",
+        "sim-0001_automatic_brightness",
+        "sim-0001_screen_saver",
     }
 
     topic, payload, qos, retain = mqtt_mock.async_publish.call_args.args

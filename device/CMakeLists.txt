@@ -49,6 +49,7 @@ add_library(panel_core STATIC
   core/widgets.c
   core/weather.c
   core/notify.c
+  core/info.c
   core/weather_icon.c
   core/fonts/font_clock_xl.c
   core/fonts/font_icons_32.c
@@ -82,7 +83,7 @@ if(PANEL_BUILD_SIM)
     target_link_libraries(lvgl PUBLIC ${SDL2_LIBRARIES})
   endif()
   add_executable(panel_sim platform/sim/main.c platform/sim/touch.c platform/sim/art.c
-    platform/sim/update.c)
+    platform/sim/update.c platform/sim/netinfo.c)
   target_link_libraries(panel_sim PRIVATE panel_core PkgConfig::MOSQUITTO m)
 
   # Album art needs libcurl to fetch covers. Without it the panel still

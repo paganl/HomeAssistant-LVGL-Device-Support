@@ -3,5 +3,25 @@
     "send_notification": {
       "service": "mdi:bell-ring"
     }
+  },
+  "entity": {
+    "light": {
+      "screen": {
+        "default": "mdi:monitor",
+        "state": {
+          "off": "mdi:monitor-off"
+        }
+      }
+    },
+    "switch": {
+      "automatic_brightness": {
+        "default": "mdi:brightness-auto"
+      }
+    },
+    "select": {
+      "screen_saver": {
+        "default": "mdi:monitor-shimmer"
+      }
+    }
   }
 }

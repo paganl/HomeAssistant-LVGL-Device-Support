@@ -640,6 +640,14 @@ static void build_night(void)
 
 /* ---- Shared ---- */
 
+/* Whether the ring clock is the idle screen to show: at night when the
+ * choice is left to the time of day, always or never when one was chosen. */
+static bool wants_ring(void)
+{
+    ui_saver_t saver = ui_saver();
+    return !small && (saver == UI_SAVER_RING || (saver != UI_SAVER_CLOCK && ui_is_night()));
+}
+
 void idle_rebuild(void)
 {
     double a, b, c, d;
@@ -650,7 +658,7 @@ void idle_rebuild(void)
      * when there is energy data. */
     /* The night layout is two things side by side, which a small screen has
      * no room for: it keeps the one-column layout, under the night sky. */
-    ring_mode = !small && ui_is_night() && page_energy_summary(&a, &b, &c, &d);
+    ring_mode = wants_ring() && page_energy_summary(&a, &b, &c, &d);
     if (ring_mode) {
         build_night();
     } else if (small) {
@@ -676,7 +684,7 @@ void idle_create(lv_obj_t *parent, int screen_width, int screen_height)
 void idle_second(int seconds_shown)
 {
     double a, b, c, d;
-    bool want_ring = !small && ui_is_night() && page_energy_summary(&a, &b, &c, &d);
+    bool want_ring = wants_ring() && page_energy_summary(&a, &b, &c, &d);
     time_t now = time(NULL);
     if (want_ring != ring_mode || clock_label == NULL || (!ring_mode && now % 60 == 0)) {
         /* The layout changed, or a minute passed: bring everything up to date. */

@@ -30,6 +30,27 @@
       "all_panels": {
         "name": "All panels"
       }
+    },
+    "light": {
+      "screen": {
+        "name": "Screen"
+      }
+    },
+    "switch": {
+      "automatic_brightness": {
+        "name": "Automatic brightness"
+      }
+    },
+    "select": {
+      "screen_saver": {
+        "name": "Screen saver",
+        "state": {
+          "auto": "Automatic",
+          "clock": "Clock and weather",
+          "ring": "Ring clock",
+          "none": "None"
+        }
+      }
     }
   },
   "exceptions": {

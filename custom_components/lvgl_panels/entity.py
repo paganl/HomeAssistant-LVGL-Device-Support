@@ -49,3 +49,12 @@ class PanelEntity(Entity):
     def _handle_panel_update(self) -> None:
         """Write state when the panel changes."""
         self.async_write_ha_state()
+
+
+class PanelControlEntity(PanelEntity):
+    """An entity that changes something on the panel, so needs it online."""
+
+    @property
+    def available(self) -> bool:
+        """Return whether the panel is known and connected."""
+        return self.panel is not None and self.panel.online

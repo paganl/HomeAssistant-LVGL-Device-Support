@@ -63,6 +63,7 @@ from .const import (
     PAGE_WINDER,
     PANEL_ID_PATTERN,
     RESEND_SECONDS,
+    SAVER_AUTO,
     SIGNAL_PANEL_ADDED,
     SIGNAL_PANEL_UPDATABLE,
     SIGNAL_PANEL_UPDATED,
@@ -180,6 +181,7 @@ class PanelHub:
             (self.topics.status_filter, self._handle_status),
             (self.topics.cmd_filter, self._handle_command),
             (self.topics.update_state_filter, self._handle_update_state),
+            (self.topics.screen_filter, self._handle_screen),
         ):
             self._unsubscribers.append(
                 await mqtt.async_subscribe(self.hass, topic, handler)
@@ -277,6 +279,10 @@ class PanelHub:
         config: dict[str, Any] = {
             "contract": CONTRACT_VERSION,
             "language": self._pick_language(panel),
+            # What Home Assistant calls the panel, for its information screen.
+            "name": self._panel_name(panel.panel_id),
+            # The integration's version, which the panel shows beside its own.
+            "hub_version": self.updater.version or "",
             "timezone": self.hass.config.time_zone,
             "pages": list(panel.pages),
             "shared": [],
@@ -286,6 +292,13 @@ class PanelHub:
         ).hexdigest()
         config["rev"] = digest[:8]
         return config
+
+    def _panel_name(self, panel_id: str) -> str:
+        """Return the name of a panel's device in Home Assistant."""
+        device = dr.async_get(self.hass).async_get_device(
+            identifiers={(DOMAIN, panel_id)}
+        )
+        return (device.name_by_user or device.name or "") if device else ""
 
     def _pick_language(self, panel: Panel) -> str:
         """Use Home Assistant's language if the firmware ships it."""
@@ -349,6 +362,9 @@ class PanelHub:
             pages=hello["pages"],
             languages=hello["languages"],
             ota=ota if ota and OTA_TARGET_PATTERN.match(ota) else None,
+            # What was set from Home Assistant outlives the panel's restarts.
+            brightness=existing.brightness if existing else None,
+            saver=existing.saver if existing else SAVER_AUTO,
             online=True,
         )
         self.panels[panel_id] = panel
@@ -989,8 +1005,59 @@ class PanelHub:
             return
         await self._publish_if_changed(
             self.topics.state(panel_id, PAGE_DISPLAY),
-            display.build(self.hass, self.panel_settings(panel_id)),
+            self.display_state(panel_id),
         )
+
+    def display_state(self, panel_id: str) -> dict[str, Any]:
+        """Return the display behaviour in force for a panel."""
+        panel = self.panels[panel_id]
+        return display.build(
+            self.hass, self.panel_settings(panel_id), panel.brightness, panel.saver
+        )
+
+    # ---- The screen, as set from Home Assistant ---------------------------
+
+    async def async_set_screen(self, panel_id: str, on: bool) -> None:
+        """Turn a panel's screen on or off. A touch turns it back on."""
+        await mqtt.async_publish(
+            self.hass,
+            self.topics.screen_set(panel_id),
+            json.dumps({"on": on}, separators=(",", ":")),
+            qos=1,
+            retain=False,
+        )
+
+    async def async_set_brightness(self, panel_id: str, percent: int | None) -> None:
+        """Set a panel's brightness, or None to let it follow day and night."""
+        panel = self.panels[panel_id]
+        panel.brightness = None if percent is None else max(1, min(100, percent))
+        await self._display_changed(panel_id)
+
+    async def async_set_saver(self, panel_id: str, saver: str) -> None:
+        """Choose which idle screen a panel shows."""
+        self.panels[panel_id].saver = saver
+        await self._display_changed(panel_id)
+
+    async def _display_changed(self, panel_id: str) -> None:
+        """Keep, send and show a change to a panel's display behaviour."""
+        self._schedule_save()
+        await self._publish_display(panel_id)
+        async_dispatcher_send(self.hass, SIGNAL_PANEL_UPDATED.format(panel_id))
+
+    @callback
+    def _handle_screen(self, msg: mqtt.ReceiveMessage) -> None:
+        """Take in whether a panel's screen is on."""
+        panel_id = self.topics.panel_id_from(msg.topic)
+        panel = self.panels.get(panel_id) if panel_id else None
+        if panel is None or not msg.payload:
+            return
+        try:
+            on = json.loads(msg.payload)["on"]
+        except (ValueError, TypeError, KeyError):
+            return
+        if isinstance(on, bool) and on != panel.screen_on:
+            panel.screen_on = on
+            async_dispatcher_send(self.hass, SIGNAL_PANEL_UPDATED.format(panel_id))
 
     def _car_config(self) -> dict[str, str]:
         """Return the car's entities from the options."""

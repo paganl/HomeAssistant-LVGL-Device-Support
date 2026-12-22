@@ -49,9 +49,41 @@ void ui_set_sleep_timeout(int seconds);
 void ui_set_brightness(int percent);
 
 /* Whether the screen is off, and turning it back on (it goes off again after
- * the usual time). */
+ * the usual time). ui_sleep turns it off now; a touch wakes it. The handler
+ * is told each time the screen goes on or off. */
 bool ui_is_asleep(void);
 void ui_wake(void);
+void ui_sleep(void);
+void ui_set_screen_handler(void (*handler)(bool on));
+
+/* Which idle screen shows: by the time of day, always one of the two, or
+ * none, in which case the pages stay up. */
+typedef enum { UI_SAVER_AUTO, UI_SAVER_CLOCK, UI_SAVER_RING, UI_SAVER_NONE } ui_saver_t;
+void ui_set_saver(ui_saver_t saver);
+ui_saver_t ui_saver(void);
+
+/* Whether the brightness follows day and night, or was set from Home
+ * Assistant. Only shown, on the information screen. */
+void ui_set_brightness_automatic(bool automatic);
+
+/* The display behaviour in force, for the information screen. */
+typedef struct {
+    int brightness;
+    bool automatic;
+    bool night;
+    ui_saver_t saver;
+    int idle_seconds;
+    int sleep_seconds;
+} ui_display_t;
+void ui_display_get(ui_display_t *display);
+
+/* The hidden information screen, opened by three taps in the top right
+ * corner. info_note records that data of a kind arrived. */
+void info_create(int width, int height);
+void info_show(bool show);
+bool info_is_shown(void);
+void info_note(const char *key);
+uint32_t info_uptime(void);
 
 /* Notifications: a banner, a bell in the status bar and a list of recent ones. */
 void notify_init(lv_obj_t *status_bar, int width, int height);
