@@ -126,10 +126,12 @@ The script rebuilds, keeps `/etc/lvgl-panel.env` and restarts the panel. Adjust 
 
 ### Releasing a version
 
-1. Set the same version in `custom_components/lvgl_panels/manifest.json` and `device/core/version.h`, and merge that.
-2. Tag it and push the tag: `git tag v0.2.0 && git push origin v0.2.0`. Or create the release with that tag on GitHub's website.
+1. Set the same new version in `custom_components/lvgl_panels/manifest.json` and `device/core/version.h`.
+2. Merge that into `main`.
 
-The **Release** workflow checks that the three agree, builds the panel for each system and publishes a GitHub release with the builds and their checksums. HACS offers the release as the new version of the integration.
+The **Release** workflow then builds the panel for each system and publishes the GitHub release `v<version>`, tag included, with the builds and their checksums. HACS offers the release as the new version of the integration, and Pi panels follow it. There is nothing to tag by hand.
+
+A merge that does not change the version publishes nothing: its changes go out with the next version. Pushing a tag or creating the release on GitHub's website still works, but only for the version that is in the code; a tag for any other version fails with a message saying so.
 
 ## Settings
 
