@@ -11,6 +11,7 @@
 #include <time.h>
 
 #include "cJSON.h"
+#include "i18n.h"
 #include "lvgl.h"
 #include "panel.h"
 #include "version.h"
@@ -88,10 +89,23 @@ static int write_bmp(const char *path, const uint8_t *pixels, int width, int hei
     return fclose(file);
 }
 
+static void sample_network(panel_network_t *out)
+{
+    snprintf(out->connection, sizeof(out->connection), "wifi");
+    snprintf(out->ssid, sizeof(out->ssid), "Home-IoT");
+    out->rssi = -58;
+    snprintf(out->ip, sizeof(out->ip), "192.168.1.42");
+    snprintf(out->mac, sizeof(out->mac), "dc:a6:32:3f:a9:1c");
+    snprintf(out->host, sizeof(out->host), "panel-living");
+    snprintf(out->broker, sizeof(out->broker), "192.168.1.10:1883");
+    snprintf(out->update, sizeof(out->update), "OK, " PANEL_VERSION);
+}
+
 int main(int argc, char **argv)
 {
     const char *language = "en", *out = "panel.bmp", *condition = NULL;
-    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0, modes = 0, group = 0, amounts = 0, paused = 0;
+    int width = 800, height = 480, page = 0, music_view = 0, idle = 0, lights_view = 0, light = 1, brightness = 0, toast = 0, notify = 0, seconds = 1, follow = 0, night = 0, hide = 0, modes = 0, group = 0, amounts = 0, paused = 0, show_info = 0;
+    const char *saver = NULL;
     for (int i = 1; i + 1 < argc; i += 2) {
         if (strcmp(argv[i], "--lang") == 0) {
             language = argv[i + 1];
@@ -119,6 +133,10 @@ int main(int argc, char **argv)
             cover_path = argv[i + 1];
         } else if (strcmp(argv[i], "--music-follow") == 0) {
             follow = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--info") == 0) {
+            show_info = atoi(argv[i + 1]);
+        } else if (strcmp(argv[i], "--saver") == 0) {
+            saver = argv[i + 1];
         } else if (strcmp(argv[i], "--notify") == 0) {
             notify = atoi(argv[i + 1]);
         } else if (strcmp(argv[i], "--seconds") == 0) {
@@ -227,6 +245,16 @@ int main(int argc, char **argv)
                             "{\"available\":true,\"state\":\"playing\",\"title\":\"NPO Radio 2\","
                             "\"volume\":25}");
     }
+    if (saver != NULL) {
+        /* The idle screen chosen in Home Assistant, whatever the time of day. */
+        extern void panel_inject(const char *suffix, const char *payload);
+        char display[160];
+        snprintf(display, sizeof(display),
+                 "{\"night\":%s,\"brightness\":80,\"idle_after_s\":120,\"sleep_after_s\":0,"
+                 "\"saver\":\"%s\",\"auto\":true}",
+                 night != 0 ? "true" : "false", saver);
+        panel_inject("state/display", display);
+    }
     /* The idle screen comes first, so that a notification arrives while it
      * is showing, as it mostly does. */
     if (idle != 0) {
@@ -256,6 +284,15 @@ int main(int argc, char **argv)
     }
     if (brightness != 0) {
         ui_set_brightness(brightness);
+    }
+    if (show_info != 0) {
+        /* The hidden information screen, with a network to show. */
+        extern void panel_inject(const char *suffix, const char *payload);
+        panel_inject("config", "{\"contract\":1,\"language\":\"en\",\"name\":\"Living room\",\"hub_version\":\"" PANEL_VERSION "\","
+                               "\"pages\":[\"climate\"],\"shared\":[],\"rev\":\"info\"}");
+        i18n_set_language(language);
+        panel_set_network_handler(sample_network);
+        info_show(true);
     }
     if (lights_view == 9) {
         extern void panel_inject(const char *suffix, const char *payload);

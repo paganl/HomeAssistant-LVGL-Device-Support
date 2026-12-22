@@ -171,6 +171,7 @@ A panel announces itself on `<base>/panel/<id>/hello`. The hub then:
 
 - Creates a device for the panel, with its hardware model and firmware version.
 - Adds a **Connectivity** sensor (from the panel's last-will status topic) and a **Firmware** sensor.
+- Adds the [screen controls](#screen-controls): a **Screen** light, an **Automatic brightness** switch and a **Screen saver** select.
 - Publishes the panel's retained config on `<base>/panel/<id>/config`.
 
 Panels are remembered across restarts and show as disconnected until they report in.
@@ -442,10 +443,39 @@ The hub's own notifications carry a `code` (for example `car_charging_finished` 
 Each panel's screen timeout, sleep timer and brightness are published on `<base>/panel/<id>/state/display`:
 
 ```json
-{"night":false,"brightness":80,"idle_after_s":120,"sleep_after_s":0}
+{"night":false,"brightness":80,"auto":true,"saver":"auto","idle_after_s":120,"sleep_after_s":0}
 ```
 
-Brightness switches between the day and night values at sunrise and sunset. The first touch on a sleeping screen only wakes it. The simulator has no backlight, so it darkens the picture instead.
+Brightness switches between the day and night values at sunrise and sunset, unless it was set from Home Assistant (`auto` is then false). The first touch on a sleeping screen only wakes it. The simulator has no backlight, so it darkens the picture instead.
+
+### Screen controls
+
+Each panel, Raspberry Pi or ESP32, has three entities for its screen. They are unavailable while the panel is offline.
+
+| Entity | What it does |
+| --- | --- |
+| **Screen** (light) | Off turns the screen off, on turns it back on. Its brightness sets the screen's brightness, 1 to 100%. |
+| **Automatic brightness** (switch) | On: the brightness follows the panel's day and night levels. Off: the brightness set from Home Assistant holds, through day and night. |
+| **Screen saver** (select) | Which idle screen shows: Automatic (by day and night), Clock and weather, Ring clock, or None, which keeps the pages up. |
+
+- **Brightness is one or the other:** setting the Screen's brightness turns Automatic brightness off. Turning it back on returns to the day or night level.
+- **Screen off:** a touch on the panel turns the screen on again, and the Screen entity follows: its state is what the panel reports. An automation can use that to notice someone at the panel.
+- **Ring clock:** needs energy data and a screen at least 480 wide; without them the clock and weather show instead.
+- **Kept:** the brightness and the screen saver choice survive restarts of the panel and of Home Assistant.
+
+The hub turns the screen on or off with `{"on":false}` on `<base>/panel/<id>/screen/set` (not retained). The panel reports its screen on `<base>/panel/<id>/screen` (retained), also when a touch or the sleep timer changes it.
+
+### Information screen
+
+![Information screen](docs/images/info-en.png)
+
+A hidden screen for whoever looks after the panel. Tap the top right corner of the screen three times within two seconds, on any page. It closes with the X, or by itself after a minute.
+
+- **Panel:** name in Home Assistant, ID, hardware, the panel's version beside the hub's (the integration's) and whether the two are in sync, and how long it has been running. A Raspberry Pi also shows the outcome of its last update, an ESP32 its free memory.
+- **Network:** Wi-Fi or cable, the network's name, signal strength, IP address, MAC address and host name.
+- **Home Assistant:** whether the panel is connected, the broker, for how long, how often it reconnected and when data last arrived.
+- **Screen:** the brightness and whether it is the day level, the night level or set from Home Assistant (HA), the screen saver, and the two timers.
+- **Data updated:** when each kind of data last arrived. Most data is only sent when it changes, so an old time is not a fault by itself; the times turn amber when the panel is not connected.
 
 ## Watch winder page
 

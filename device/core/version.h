@@ -4,6 +4,6 @@
 #ifndef PANEL_VERSION_H
 #define PANEL_VERSION_H
 
-#define PANEL_VERSION "0.2.1"
+#define PANEL_VERSION "0.3.0"
 
 #endif /* PANEL_VERSION_H */

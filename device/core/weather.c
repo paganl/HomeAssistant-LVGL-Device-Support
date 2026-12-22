@@ -18,7 +18,10 @@ static lv_obj_t *status_box;
 static lv_obj_t *idle_screen;
 static int seconds_shown;
 #define DRIFT_MS 100
-static int idle_seconds = DEFAULT_IDLE_SECONDS;
+static int idle_wait = DEFAULT_IDLE_SECONDS;
+static ui_saver_t saver = UI_SAVER_AUTO;
+static bool brightness_automatic = true;
+static void (*screen_handler)(bool on);
 static int sleep_seconds;
 static lv_obj_t *sleep_screen;
 static lv_obj_t *dimmer;
@@ -107,8 +110,12 @@ static void apply_brightness(void)
 
 static void set_asleep(bool asleep)
 {
+    bool was_asleep = !lv_obj_is_hidden(sleep_screen);
     lv_obj_set_hidden(sleep_screen, !asleep);
     apply_brightness();
+    if (asleep != was_asleep && screen_handler != NULL) {
+        screen_handler(!asleep);
+    }
 }
 
 static void sleep_clicked(lv_event_t *event)
@@ -127,7 +134,51 @@ bool ui_is_asleep(void)
 void ui_wake(void)
 {
     seconds_shown = 0;
-    set_asleep(false);
+    if (sleep_screen != NULL) {
+        set_asleep(false);
+        /* The waits before the idle screen and the dark start afresh. */
+        lv_display_trigger_activity(lv_display_get_default());
+    }
+}
+
+void ui_sleep(void)
+{
+    if (sleep_screen != NULL) {
+        set_asleep(true);
+    }
+}
+
+void ui_set_screen_handler(void (*handler)(bool on))
+{
+    screen_handler = handler;
+}
+
+void ui_set_saver(ui_saver_t mode)
+{
+    if (saver != mode) {
+        saver = mode;
+        ui_refresh_idle();
+    }
+}
+
+ui_saver_t ui_saver(void)
+{
+    return saver;
+}
+
+void ui_set_brightness_automatic(bool automatic)
+{
+    brightness_automatic = automatic;
+}
+
+void ui_display_get(ui_display_t *display)
+{
+    display->brightness = brightness;
+    display->automatic = brightness_automatic;
+    display->night = night;
+    display->saver = saver;
+    display->idle_seconds = idle_wait;
+    display->sleep_seconds = sleep_seconds;
 }
 
 static void drift_tick(lv_timer_t *timer)
@@ -145,6 +196,13 @@ static void idle_tick(lv_timer_t *timer)
     if (!lv_obj_is_hidden(sleep_screen)) {
         return;
     }
+    if (info_is_shown()) {
+        /* The information screen closes by itself; nothing covers it. */
+        lv_display_trigger_activity(lv_display_get_default());
+        return;
+    }
+    /* With no idle screen chosen the pages stay up, as with a wait of 0. */
+    int idle_seconds = saver == UI_SAVER_NONE ? 0 : idle_wait;
     if (lv_obj_is_hidden(idle_screen)) {
         seconds_shown = 0;
         /* While this panel is playing music the idle screen stays away, so
@@ -247,7 +305,7 @@ void ui_refresh_idle(void)
 
 void ui_set_idle_timeout(int seconds)
 {
-    idle_seconds = seconds;
+    idle_wait = seconds;
 }
 
 /* ---- Data -------------------------------------------------------------- */

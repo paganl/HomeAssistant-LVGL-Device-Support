@@ -26,6 +26,7 @@
 #include "art.h"
 #include "touch.h"
 #include "ui.h"
+#include "netinfo.h"
 #include "update.h"
 #include "version.h"
 
@@ -258,6 +259,7 @@ int main(int argc, char **argv)
         info.ota = NULL;
     }
     panel_init(&info, &transport);
+    netinfo_init(host, port, update_dir);
     if (backlight != NULL) {
         backlight_init(backlight);
     }

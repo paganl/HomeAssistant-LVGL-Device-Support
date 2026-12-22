@@ -14,6 +14,7 @@ set(CORE_SRCS
   ${CORE}/widgets.c
   ${CORE}/weather.c
   ${CORE}/notify.c
+  ${CORE}/info.c
   ${CORE}/weather_icon.c
   ${CORE}/fonts/font_clock_xl.c
   ${CORE}/fonts/font_icons_32.c
@@ -34,7 +35,8 @@ idf_component_register(
   SRCS panel_app.c display.c touch.c net.c lv_mem_psram.c ${CORE_SRCS}
   INCLUDE_DIRS . ${CORE}
   PRIV_REQUIRES esp_lcd esp_driver_spi esp_driver_i2c esp_driver_ledc esp_driver_gpio
-                esp_timer esp_event esp_hw_support heap ${BUILT_IN_ONLY_BEFORE_6}
+                esp_timer esp_event esp_hw_support esp_wifi esp_netif esp_system heap
+                ${BUILT_IN_ONLY_BEFORE_6}
   LDFRAGMENTS linker.lf)
 
 # LVGL calls the allocator in lv_mem_psram.c, but nothing in this component

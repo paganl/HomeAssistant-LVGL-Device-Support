@@ -79,6 +79,34 @@ void panel_report_update_failure(const char *version, const char *error);
  * then working from end to end. An updater uses it as its health check. */
 void panel_set_ready_handler(void (*handler)(void));
 
+/* What the platform knows about the network, for the information screen.
+ * A platform fills in what it can and leaves the rest empty or 0. */
+typedef struct {
+    char connection[12]; /* "wifi" or "ethernet" */
+    char ssid[36];
+    int rssi; /* dBm; 0 when unknown */
+    char ip[48];
+    char mac[20];
+    char host[40];
+    char broker[72];
+    char update[40];  /* the outcome of the last update, if it keeps one */
+    long free_memory; /* bytes; 0 when it is not worth showing */
+} panel_network_t;
+typedef void (*panel_network_cb_t)(panel_network_t *network);
+void panel_set_network_handler(panel_network_cb_t handler);
+
+/* The link with the hub. Times are in seconds since the panel started. */
+typedef struct {
+    bool connected;
+    uint32_t since;
+    int reconnects;
+    uint32_t last_message;
+    char name[48];        /* what Home Assistant calls this panel */
+    char hub_version[20]; /* the integration's version; empty if not told */
+} panel_link_t;
+const panel_link_t *panel_link(void);
+const panel_info_t *panel_info(void);
+
 /* Send an intent to the hub. value_json is a JSON fragment such as "21.5" or
  * "\"heat\"". */
 void panel_send_command(const char *page, const char *action, const char *key,

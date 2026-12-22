@@ -148,6 +148,11 @@ DEFAULT_BRIGHTNESS_DAY: Final = 80
 DEFAULT_BRIGHTNESS_NIGHT: Final = 20
 
 PAGE_DISPLAY: Final = "display"
+
+# Which idle screen a panel shows: by the time of day, always the clock over
+# the weather, always the ring clock, or none (the pages stay up).
+SAVER_AUTO: Final = "auto"
+SAVERS: Final = (SAVER_AUTO, "clock", "ring", "none")
 PAGE_CAR: Final = "ev"
 
 ENERGY_ROLES: Final = (

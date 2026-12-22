@@ -3,7 +3,7 @@
 All topics live under a configurable base topic so the platform cannot collide
 with other software on the same broker:
 
-    <base>/panel/<id>/status|hello|config|cmd|ack|state/<page>|update|update_state
+    <base>/panel/<id>/status|hello|config|cmd|ack|state/<page>|update|update_state|screen|screen/set
     <base>/shared/...
 """
 
@@ -37,6 +37,15 @@ class Topics:
     def update_state_filter(self) -> str:
         """Subscription filter for what panels report about their updates."""
         return f"{self.base}/panel/+/update_state"
+
+    @property
+    def screen_filter(self) -> str:
+        """Subscription filter for whether each panel's screen is on."""
+        return f"{self.base}/panel/+/screen"
+
+    def screen_set(self, panel_id: str) -> str:
+        """Topic that turns a panel's screen on or off. Not retained."""
+        return f"{self.base}/panel/{panel_id}/screen/set"
 
     def update(self, panel_id: str) -> str:
         """Topic that tells a panel which release to install. Not retained."""

@@ -91,10 +91,12 @@ All topics sit under a configurable base topic (default `lvgl`), so `panel/<id>/
 | `panel/<id>/cmd` | Device to hub | No | Intents, with a correlation ID |
 | `panel/<id>/ack` | Hub to device | No | Command results |
 | `panel/<id>/state/display` | Hub to device | Yes | Active display mode: brightness, idle timeout, idle behaviour |
+| `panel/<id>/screen/set` | Hub to device | No | Turn the screen on or off: `{"on":false}` |
+| `panel/<id>/screen` | Device to hub | Yes | Whether the screen is on, reported on every change |
 | `panel/<id>/update` | Hub to device | No | The release to install: version, address and SHA-256 checksum |
 | `panel/<id>/update_state` | Device to hub | No | An update that failed: version and a one-word reason |
 
-A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists. The hub subscribes to `panel/+/cmd`, `panel/+/hello`, `panel/+/status` and `panel/+/update_state`.
+A panel subscribes to `panel/<its_id>/#` plus the shared topics its config lists. The hub subscribes to `panel/+/cmd`, `panel/+/hello`, `panel/+/status`, `panel/+/update_state` and `panel/+/screen`.
 
 ### Shared topics
 
@@ -268,7 +270,7 @@ Six swipeable pages sit inside a common frame. Each page reads one or two topics
 | EV | `soc_pct`, `range_km`, `plugged`, `charging`, `status`, `power_w`, `limit_pct`, `finish_at`, `available` |
 | Watch winder | `running`, `programme`, `programmes[]`, `turns_per_day`, `direction`, `remaining_s`, `next_run_at`, `available` |
 | Weather | `condition`, `is_day`, `temp`, `high`, `low`, `rain_next_hours[4]`: `at`, `mm`, `probability` |
-| Display | `mode`, `brightness`, `idle_after_s`, `idle`, `wake` |
+| Display | `night`, `brightness`, `auto` (false when the brightness was set from Home Assistant), `saver` (`auto`, `clock`, `ring`, `none`), `idle_after_s`, `sleep_after_s` |
 
 ### Page rules
 

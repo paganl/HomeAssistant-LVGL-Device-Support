@@ -18,8 +18,11 @@ from .pages.notify import LEVEL_INFO, LEVELS, MAX_MESSAGE, MAX_TITLE
 
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
+    Platform.LIGHT,
     Platform.NOTIFY,
+    Platform.SELECT,
     Platform.SENSOR,
+    Platform.SWITCH,
     Platform.UPDATE,
 ]
 
