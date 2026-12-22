@@ -472,7 +472,7 @@ The hub turns the screen on or off with `{"on":false}` on `<base>/panel/<id>/scr
 A hidden screen for whoever looks after the panel. Tap the top right corner of the screen three times within two seconds, on any page. It closes with the X, or by itself after a minute.
 
 - **Panel:** name in Home Assistant, ID, hardware, the panel's version beside the hub's (the integration's) and whether the two are in sync, and how long it has been running. A Raspberry Pi also shows the outcome of its last update, an ESP32 its free memory.
-- **Network:** Wi-Fi or cable, the network's name, signal strength, IP address, MAC address and host name.
+- **Network:** Wi-Fi or wired, the network's name, signal strength, IP address, MAC address and host name.
 - **Home Assistant:** whether the panel is connected, the broker, for how long, how often it reconnected and when data last arrived.
 - **Screen:** the brightness and whether it is the day level, the night level or set from Home Assistant (HA), the screen saver, and the two timers.
 - **Data updated:** when each kind of data last arrived. Most data is only sent when it changes, so an old time is not a fault by itself; the times turn amber when the panel is not connected.
